@@ -79,14 +79,7 @@ class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
               Expanded(
                 child: filtered.isEmpty
                     ? Center(
-                        child: Text(
-                          l10n.noCategoriesMatchSearch,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppColors.muted,
-                          ),
-                        ),
+                        child: EmptyStateCard(title: l10n.noCategoriesMatchSearch),
                       )
                     : GridView.builder(
                         padding: const EdgeInsets.only(top: 8),

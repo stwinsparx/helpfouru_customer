@@ -17,8 +17,11 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  static final _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
   final _apiService = ApiService();
   final _mobile = TextEditingController();
+  final _email = TextEditingController();
   String _code = '+91';
   bool _isSubmitting = false;
   late final _termsTap = TapGestureRecognizer()..onTap = _showTerms;
@@ -32,6 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     _mobile.dispose();
+    _email.dispose();
     _termsTap.dispose();
     super.dispose();
   }
@@ -50,6 +54,45 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _continue() async {
+    final success = await _submitLogin(
+      field: 'phone',
+      value: _mobile.text.trim(),
+    );
+    if (!success || !mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => OtpScreen(
+          identifier: _mobile.text.trim(),
+          type: LoginIdentifierType.mobile,
+          countryCode: _code,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _continueWithEmail() async {
+    final l10n = AppLocalizations.of(context);
+    final email = _email.text.trim();
+    if (email.isEmpty || !_emailRegex.hasMatch(email)) {
+      showAppToast(context, l10n.enterValidEmail);
+      return;
+    }
+    final success = await _submitLogin(field: 'email', value: email);
+    if (!success || !mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            OtpScreen(identifier: email, type: LoginIdentifierType.email),
+      ),
+    );
+  }
+
+  /// Posts to `/auth/customer/login` with either `{'phone': ...}` or
+  /// `{'email': ...}` depending on which field the customer used — shared
+  /// by [_continue] and [_continueWithEmail] since both otherwise do the
+  /// exact same request/error-handling dance before pushing [OtpScreen].
+  /// Returns whether the request succeeded.
+  Future<bool> _submitLogin({required String field, required String value}) async {
     setState(() => _isSubmitting = true);
     var isSuccess = false;
     var hadException = false;
@@ -57,7 +100,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final response = await _apiService.post(
         '/auth/customer/login',
-        data: {'phone': _mobile.text.trim(), 'user_type_id': 2},
+        data: {field: value, 'user_type_id': 2},
       );
       isSuccess = response.data['is_success'] == true;
       if (!isSuccess) {
@@ -70,7 +113,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
-    if (!mounted) return;
+    if (!mounted) return false;
     if (!isSuccess) {
       final l10n = AppLocalizations.of(context);
       showAppToast(
@@ -78,14 +121,9 @@ class _LoginScreenState extends State<LoginScreen> {
         errorMessage ??
             (hadException ? l10n.somethingWentWrongTryAgain : l10n.loginFailed),
       );
-      return;
+      return false;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) =>
-            OtpScreen(mobile: _mobile.text.trim(), countryCode: _code),
-      ),
-    );
+    return true;
   }
 
   void _showTerms() {
@@ -197,13 +235,14 @@ class _LoginScreenState extends State<LoginScreen> {
               LabeledField(
                 label: l10n.emailOptionalLabel,
                 child: TextField(
+                  controller: _email,
                   keyboardType: TextInputType.emailAddress,
                   decoration: appInputDecoration(l10n.emailHint),
                 ),
               ),
               SecondaryButton(
                 label: l10n.loginWithEmail,
-                onTap: _isSubmitting ? null : _continue,
+                onTap: _isSubmitting ? null : _continueWithEmail,
               ),
               const SizedBox(height: 16),
               Text.rich(

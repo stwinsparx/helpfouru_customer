@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../theme/app_theme.dart';
 import '../widgets/bottom_nav.dart';
+import 'emergency_contacts_screen.dart';
 import 'home_screen.dart';
 import 'orders_screen.dart';
 import 'my_bids_screen.dart';
@@ -10,14 +13,26 @@ import 'account_screen.dart';
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
-  /// Switch the shell's active tab from anywhere below it, popping any
-  /// pushed routes on the way.
+  /// Switch the shell's active tab, popping any pushed routes on the way.
+  ///
+  /// Uses [_instance] rather than `context.findAncestorStateOfType` — that
+  /// lookup only succeeds when [context] belongs to a widget that's
+  /// actually nested *inside* `AppShell`'s own subtree (e.g. one of the
+  /// `IndexedStack` tabs themselves, like `HomeScreen`/`AccountScreen`).
+  /// It silently returns `null` for a context from a route pushed on top
+  /// of `AppShell` on the shared root `Navigator` (e.g.
+  /// `OrderSuccessScreen`, reached via Home -> BookingScreen ->
+  /// PaymentScreen) — that route is a *sibling* overlay entry next to
+  /// `AppShell`'s route, never a descendant of it, no matter how deep the
+  /// push stack goes. [_instance] works from either case.
   static void goToTab(BuildContext context, int index) {
-    final shell = context.findAncestorStateOfType<_AppShellState>();
+    final shell = _instance;
     if (shell == null) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     shell.setTab(index);
   }
+
+  static _AppShellState? _instance;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -26,6 +41,18 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _index = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    AppShell._instance = this;
+  }
+
+  @override
+  void dispose() {
+    if (AppShell._instance == this) AppShell._instance = null;
+    super.dispose();
+  }
+
   void setTab(int index) {
     if (!mounted) return;
     setState(() => _index = index);
@@ -33,20 +60,52 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: IndexedStack(
-        index: _index,
-        children: const [
-          HomeScreen(),
-          OrdersScreen(),
-          MyBidsScreen(),
-          NotificationsScreen(),
-          AccountScreen(),
-        ],
-      ),
-      bottomNavigationBar: AppBottomNav(
-        active: NavTab.values[_index],
-        onSelect: (tab) => setTab(NavTab.values.indexOf(tab)),
+    return PopScope(
+      // On any tab but Home, the hardware back button returns to Home
+      // instead of exiting the app (or popping whatever's beneath this
+      // shell) — only a second back press, now on Home, actually exits.
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        setTab(0);
+      },
+      child: Scaffold(
+        body: IndexedStack(
+          index: _index,
+          children: const [
+            HomeScreen(),
+            OrdersScreen(),
+            MyBidsScreen(),
+            NotificationsScreen(),
+            AccountScreen(),
+          ],
+        ),
+        // Only shown on the Home tab — the other tabs have their own
+        // primary actions and don't need a floating emergency shortcut.
+        floatingActionButton: _index == 0
+            ? FloatingActionButton(
+                // Orders/My Bids each have their own FAB too, kept mounted
+                // alongside this one in the shell's IndexedStack — without
+                // distinct tags they all share Flutter's default Hero tag,
+                // which throws "multiple heroes share the same tag" on any
+                // route transition while more than one is in the tree.
+                heroTag: 'shell-emergency-fab',
+                backgroundColor: AppColors.danger,
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const EmergencyContactsScreen(),
+                  ),
+                ),
+                child: const FaIcon(
+                  FontAwesomeIcons.phoneVolume,
+                  color: Colors.white,
+                ),
+              )
+            : null,
+        bottomNavigationBar: AppBottomNav(
+          active: NavTab.values[_index],
+          onSelect: (tab) => setTab(NavTab.values.indexOf(tab)),
+        ),
       ),
     );
   }

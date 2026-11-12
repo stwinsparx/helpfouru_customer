@@ -1,16 +1,72 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
 import '../l10n/app_localizations.dart';
 import '../models/order.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/order_date_filter_sheet.dart';
+import '../widgets/rating_sheet.dart';
 import 'order_detail_screen.dart';
+import 'shell.dart';
 import 'tracking_screen.dart';
+
+/// The order-list filter chips, in display order — the index of each is
+/// what `OrdersScreen` tracks as its selected tab.
+enum OrderFilter {
+  all,
+  upcoming,
+  inProgress,
+  completed,
+  cancelled;
+
+  /// Whether [order] belongs under this filter.
+  bool matches(OrderSummary order) => switch (this) {
+    OrderFilter.all => true,
+    OrderFilter.upcoming => !order.isFinished,
+    OrderFilter.inProgress => order.status == 'in_progress',
+    OrderFilter.completed => order.status == 'completed',
+    OrderFilter.cancelled => order.status == 'cancelled',
+  };
+}
 
 /// Fetches and renders `GET /customer/orders`.
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key});
+
+  /// Which filter the orders tab should show next time it's opened.
+  ///
+  /// `OrdersScreen` lives inside the shell's `IndexedStack`, so it's built
+  /// once and kept alive — switching to its tab doesn't rebuild it with a
+  /// new constructor argument. This notifier is how another tab (Home's
+  /// "Track Order" quick action) asks the already-live instance to change
+  /// its selected filter: the live state listens and re-selects, and a
+  /// not-yet-built instance picks the pending value up in `initState`.
+  static final pendingFilter = ValueNotifier<OrderFilter?>(null);
+
+  /// Bumped to request a refetch from an already-live instance — e.g. after
+  /// placing a new order, so the list picks it up immediately instead of
+  /// showing whatever it last fetched (possibly before this order existed).
+  /// A plain counter rather than a bool so two requests close together
+  /// (unlikely, but not impossible) each still trigger their own listener
+  /// call — a bool set twice to `true` wouldn't notify the second time.
+  static final refreshRequested = ValueNotifier<int>(0);
+
+  /// Switches the shell to the orders tab with [filter] pre-selected.
+  static void openWithFilter(BuildContext context, OrderFilter filter) {
+    pendingFilter.value = filter;
+    AppShell.goToTab(context, 1);
+  }
+
+  /// Switches the shell to the orders tab and asks the already-live
+  /// instance to refetch — e.g. from `OrderSuccessScreen`'s "View Order"
+  /// after a new order was just placed.
+  static void openAndRefresh(BuildContext context) {
+    refreshRequested.value++;
+    AppShell.goToTab(context, 1);
+  }
 
   @override
   State<OrdersScreen> createState() => _OrdersScreenState();
@@ -18,14 +74,42 @@ class OrdersScreen extends StatefulWidget {
 
 class _OrdersScreenState extends State<OrdersScreen> {
   final _apiService = ApiService();
-  int _tab = 0;
+  OrderFilter _filter = OrderFilter.all;
   bool _isLoading = true;
   List<OrderSummary> _orders = const [];
+
+  OrderDateFilter _dateFilter = OrderDateFilter.any;
+  DateTime? _dateFilterStart;
+  DateTime? _dateFilterEnd;
 
   @override
   void initState() {
     super.initState();
+    _applyPendingFilter();
+    OrdersScreen.pendingFilter.addListener(_applyPendingFilter);
+    OrdersScreen.refreshRequested.addListener(_fetchOrders);
     _fetchOrders();
+  }
+
+  @override
+  void dispose() {
+    OrdersScreen.pendingFilter.removeListener(_applyPendingFilter);
+    OrdersScreen.refreshRequested.removeListener(_fetchOrders);
+    super.dispose();
+  }
+
+  /// Consumes [OrdersScreen.pendingFilter] if another tab set one, clearing
+  /// it so returning to this tab later doesn't re-apply a stale selection
+  /// over whatever the customer has since picked by hand.
+  void _applyPendingFilter() {
+    final pending = OrdersScreen.pendingFilter.value;
+    if (pending == null) return;
+    OrdersScreen.pendingFilter.value = null;
+    if (!mounted) {
+      _filter = pending;
+      return;
+    }
+    setState(() => _filter = pending);
   }
 
   Future<void> _fetchOrders() async {
@@ -45,12 +129,34 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
-  List<OrderSummary> _filteredOrders() => switch (_tab) {
-    1 => _orders.where((o) => !o.isFinished).toList(),
-    2 => _orders.where((o) => o.status == 'completed').toList(),
-    3 => _orders.where((o) => o.status == 'cancelled').toList(),
-    _ => _orders,
-  };
+  /// Status chip and date filter are applied together — an order has to
+  /// satisfy both to be listed.
+  List<OrderSummary> _filteredOrders() => _orders
+      .where(
+        (o) =>
+            _filter.matches(o) &&
+            _dateFilter.matches(
+              o.bookingDate,
+              customStart: _dateFilterStart,
+              customEnd: _dateFilterEnd,
+            ),
+      )
+      .toList();
+
+  Future<void> _openDateFilter() async {
+    final result = await showOrderDateFilterSheet(
+      context,
+      current: _dateFilter,
+      currentStart: _dateFilterStart,
+      currentEnd: _dateFilterEnd,
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _dateFilter = result.filter;
+      _dateFilterStart = result.customStart;
+      _dateFilterEnd = result.customEnd;
+    });
+  }
 
   void _trackOrder(int orderId) {
     Navigator.of(
@@ -64,26 +170,71 @@ class _OrdersScreenState extends State<OrdersScreen> {
     );
   }
 
+  void _rateOrder(OrderSummary order) {
+    final providerId = order.providerId;
+    if (providerId == null) return; // button is disabled in this case
+    showRatingSheet(
+      context,
+      orderId: order.id,
+      providerId: providerId,
+      serviceName: order.displayService.isNotEmpty
+          ? order.displayService
+          : '#${order.orderNumber}',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final tabs = [
-      l10n.orderTabAll,
-      l10n.orderTabUpcoming,
-      l10n.orderTabCompleted,
-      l10n.orderTabCancelled,
-    ];
+    final tabLabels = {
+      OrderFilter.all: l10n.orderTabAll,
+      OrderFilter.upcoming: l10n.orderTabUpcoming,
+      OrderFilter.inProgress: l10n.orderTabInProgress,
+      OrderFilter.completed: l10n.orderTabCompleted,
+      OrderFilter.cancelled: l10n.orderTabCancelled,
+    };
     final orders = _filteredOrders();
 
-    return Container(
-      color: AppColors.screenBg,
-      child: SafeArea(
+    return Scaffold(
+      backgroundColor: AppColors.screenBg,
+      floatingActionButton: FloatingActionButton(
+        // Distinct from the shell's/My Bids' own FAB tags — see the
+        // shell's heroTag doc for why this is required.
+        heroTag: 'orders-filter-fab',
+        backgroundColor: AppColors.blueDark,
+        onPressed: _openDateFilter,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            const FaIcon(FontAwesomeIcons.filter, color: Colors.white),
+            // A dot rather than a count: it only marks "a date filter is
+            // on", which the sheet itself spells out.
+            if (_dateFilter != OrderDateFilter.any)
+              Positioned(
+                top: -3,
+                right: -5,
+                child: Container(
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: AppColors.star,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
           color: AppColors.green,
           onRefresh: _fetchOrders,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            // Extra bottom padding so the filter FAB doesn't sit on top of
+            // the last order card's actions.
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
             children: [
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
@@ -100,14 +251,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
-                  children: List.generate(
-                    tabs.length,
-                    (i) => FilterChipButton(
-                      label: tabs[i],
-                      selected: _tab == i,
-                      onTap: () => setState(() => _tab = i),
-                    ),
-                  ),
+                  children: [
+                    for (final filter in OrderFilter.values)
+                      FilterChipButton(
+                        label: tabLabels[filter]!,
+                        selected: _filter == filter,
+                        onTap: () => setState(() => _filter = filter),
+                      ),
+                  ],
                 ),
               ),
               const SizedBox(height: 14),
@@ -118,25 +269,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   child: Center(child: CircularProgressIndicator()),
                 )
               else if (orders.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 40),
-                  child: Center(
-                    child: Text(
-                      l10n.noOrdersFound,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ),
-                )
+                EmptyStateCard(title: l10n.noOrdersFound)
               else
                 ...orders.map(
                   (order) => _OrderCard(
                     order: order,
                     onTrack: () => _trackOrder(order.id),
                     onTap: () => _openOrderDetail(order.id),
+                    onRate: order.providerId == null
+                        ? null
+                        : () => _rateOrder(order),
                   ),
                 ),
             ],
@@ -152,14 +294,21 @@ class _OrderCard extends StatelessWidget {
     required this.order,
     required this.onTrack,
     required this.onTap,
+    required this.onRate,
   });
 
   final OrderSummary order;
   final VoidCallback onTrack;
 
   /// Opens the order detail screen — tapping anywhere on the card except
-  /// the "Track Status" action, which has its own distinct tap target.
+  /// the "Track Status"/"Rate Service" action, which has its own distinct
+  /// tap target.
   final VoidCallback onTap;
+
+  /// Opens the rating sheet — `null` disables the "Rate Service" button
+  /// (shown but not tappable) when this order has no known provider id,
+  /// since `POST /api/reviews` requires one.
+  final VoidCallback? onRate;
 
   (Color, Color, FaIconData) _statusStyle() => switch (order.status) {
     'completed' => (
@@ -178,6 +327,21 @@ class _OrderCard extends StatelessWidget {
       FontAwesomeIcons.clockRotateLeft,
     ),
   };
+
+  /// Local SVG fallback matching the category name — same lookup Home's
+  /// Explore Services grid uses — shown when the API doesn't send a
+  /// `service_category_image` for this order, or that image fails to load.
+  Widget _categoryFallbackIcon() {
+    final name = order.serviceCategoryName ?? order.serviceSubCategoryName;
+    return SizedBox(
+      width: 18,
+      height: 18,
+      child: SvgPicture.asset(
+        localCategoryIconFor(name ?? ''),
+        fit: BoxFit.contain,
+      ),
+    );
+  }
 
   String _initials() {
     final name = order.providerName?.trim();
@@ -203,11 +367,15 @@ class _OrderCard extends StatelessWidget {
       'Nov',
       'Dec',
     ];
-    final hour24 = dt.hour;
+    // The API sends these as UTC, so the raw DateTime's fields are UTC
+    // too — convert before reading day/hour, or the card shows a time
+    // hours off from the customer's own clock.
+    final local = dt.toLocal();
+    final hour24 = local.hour;
     final hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
-    final minute = dt.minute.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
     final period = hour24 < 12 ? 'AM' : 'PM';
-    return '${dt.day} ${months[dt.month - 1]}, $hour12:$minute $period';
+    return '${local.day} ${months[local.month - 1]}, $hour12:$minute $period';
   }
 
   @override
@@ -262,25 +430,62 @@ class _OrderCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 10),
-              Text(
-                order.serviceSubCategoryName?.isNotEmpty == true
-                    ? order.serviceSubCategoryName!
-                    : (order.serviceCategoryName ?? '#${order.orderNumber}'),
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: AppColors.mint,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: order.orderImage?.isNotEmpty == true
+                        ? CachedNetworkImage(
+                            imageUrl: order.orderImage!,
+                            width: 34,
+                            height: 34,
+                            fit: BoxFit.cover,
+                            errorWidget: (context, url, error) =>
+                                _categoryFallbackIcon(),
+                          )
+                        : _categoryFallbackIcon(),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          order.serviceSubCategoryName?.isNotEmpty == true
+                              ? order.serviceSubCategoryName!
+                              : (order.serviceCategoryName ??
+                                    '#${order.orderNumber}'),
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        if (order.serviceCategoryName != null &&
+                            order.serviceCategoryName !=
+                                order.serviceSubCategoryName) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            order.serviceCategoryName!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              if (order.serviceCategoryName != null &&
-                  order.serviceCategoryName !=
-                      order.serviceSubCategoryName) ...[
-                const SizedBox(height: 2),
-                Text(
-                  order.serviceCategoryName!,
-                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
-                ),
-              ],
               if (order.providerName != null ||
                   order.providerPhone != null) ...[
                 const SizedBox(height: 10),
@@ -358,10 +563,49 @@ class _OrderCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 11),
-              SizedBox(
-                width: double.infinity,
-                child: PrimaryButton(label: l10n.trackStatus, onTap: onTrack),
-              ),
+              if (order.isCompleted)
+                Row(
+                  children: [
+                    Expanded(
+                      child: SecondaryButton(
+                        label: l10n.viewDetails,
+                        onTap: onTap,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: order.isReview
+                          ? SecondaryButton(
+                              label: l10n.reviewDoneLabel,
+                              onTap: null,
+                            )
+                          : SecondaryButton(
+                              label: l10n.rateServiceButton,
+                              onTap: onRate,
+                            ),
+                    ),
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: SecondaryButton(
+                        label: l10n.viewDetails,
+                        onTap: onTap,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: PrimaryButton(
+                        label: l10n.trackStatus,
+                        onTap: onTrack,
+                      ),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),

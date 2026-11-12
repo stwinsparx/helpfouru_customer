@@ -2,6 +2,10 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- Runtime-requested on Android 13+ via FirebaseMessaging.requestPermission()
+         (see PushNotificationService.initialize) — required for push
+         notifications to show at all on API 33+. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="HelpFourU"
         android:name="${applicationName}"
@@ -9,6 +13,18 @@
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="AIzaSyBvv9Nz4ajBN5Fe2puIVbHZKQtQczzu8kk" />
+        <!-- Default notification channel/icon/color for FCM notifications
+             shown while the app is backgrounded/terminated (the OS handles
+             these directly from the payload — see PushNotificationService's
+             own doc comment on firebaseBackgroundMessageHandler). Matches
+             the channel id created in PushNotificationService.initialize
+             so both paths land in the same channel. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="default_channel" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@mipmap/ic_launcher" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -29,6 +45,22 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- Defensive: on-device logcat (MIUI/Xiaomi) showed Android
+                 attempting `act=FLUTTER_NOTIFICATION_CLICK pkg=com.helpfouru.customer`
+                 on a notification tap and failing to resolve any activity for
+                 it ("aInfo is null"), even though no code in this app or any
+                 Flutter/notification plugin dependency sends or declares that
+                 literal action anywhere (checked exhaustively — manifest,
+                 every compiled class, every dex, the whole local pub cache).
+                 That points to the OS itself (a MIUI system notification
+                 handler) issuing it as a legacy-convention fallback rather
+                 than our own code. Declaring this action here costs nothing
+                 (just one more way to reach the same MainActivity) and lets
+                 that fallback actually land instead of silently dying. -->
+            <intent-filter>
+                <action android:name="FLUTTER_NOTIFICATION_CLICK"/>
+                <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

@@ -77,17 +77,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
   /// matches the kind of booking being made — `"instant"` for an Instant
   /// order (see `BookingScreen.isInstantOrder`/`AppState.bookingType`),
   /// `"regular"` otherwise, matching `platform_fees.regular` /
-  /// `platform_fees.instant` in the response. No `zone_id` is sent — this
-  /// app has no zone concept yet, so the backend falls back to the
-  /// `zone-id` header, then the customer's saved zone, then a default fee.
-  /// The `zone_id` the response names is echoed back on
+  /// `platform_fees.instant` in the response. Also sends `zone_id` (from
+  /// `AppState.zoneId`, resolved via `GET /customer/zone` on app launch)
+  /// when known, so the fee is calculated for the customer's actual zone
+  /// rather than the backend's `zone-id` header/saved-zone/default
+  /// fallback chain. The `zone_id` the response names is echoed back on
   /// `POST /customer/orders` so the order is created in the exact zone this
   /// fee was calculated for.
   ///
   /// Called post-first-frame (see [initState]), so reading
   /// `AppStateScope.of(context)` here is safe.
   Future<void> _fetchPlatformFee() async {
-    final bookingType = AppStateScope.of(context).bookingType;
+    final state = AppStateScope.of(context);
+    final bookingType = state.bookingType;
     setState(() {
       _isLoadingPlatformFee = true;
       _platformFeeError = null;
@@ -95,7 +97,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
     try {
       final response = await _apiService.get(
         '/customer/platform-fee',
-        queryParameters: {'booking_type': bookingType.apiValue},
+        queryParameters: {
+          'booking_type': bookingType.apiValue,
+          'zone_id': ?state.zoneId,
+        },
       );
       if (!mounted) return;
       final l10n = AppLocalizations.of(context);
@@ -105,9 +110,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
         final data = response.data['data'] as Map<String, dynamic>?;
         final fee = _asInt(data?['platform_fee']);
         if (fee != null) {
-          AppStateScope.of(
-            context,
-          ).setPlatformFee(fee: fee, zoneId: _asInt(data?['zone_id']));
+          final gst = (data?['gst'] as List<dynamic>? ?? [])
+              .map((e) => GstRate.fromJson(e as Map<String, dynamic>))
+              .toList();
+          AppStateScope.of(context).setPlatformFee(
+            fee: fee,
+            zoneId: _asInt(data?['zone_id']),
+            gst: gst,
+          );
         } else {
           setState(() => _platformFeeError = l10n.somethingWentWrongTryAgain);
         }
@@ -212,6 +222,21 @@ class _PaymentScreenState extends State<PaymentScreen> {
           'amount': state.amount,
           'addons_total': state.addonsTotal,
           'platform_fee': state.platformFee,
+          'gst_percent': ?(state.gstRates.isNotEmpty ? state.gstPercent : null),
+          'gst_amount': ?(state.gstRates.isNotEmpty ? state.gstTotal : null),
+          // Per-slab breakdown (e.g. SGST ₹90, CGST ₹90) so the backend can
+          // save each tax line as its own row rather than just the combined
+          // figure above — mirrors the rows shown in the checkout summary
+          // (see AppState.applicableGstRates).
+          'gst_breakdown': state.applicableGstRates
+              .map(
+                (rate) => {
+                  'tax_name': rate.taxName,
+                  'tax_percent': rate.taxPercent,
+                  'tax_amount': rate.amountFor(state.subtotal),
+                },
+              )
+              .toList(),
           // Echoes the zone GET /customer/platform-fee calculated this fee
           // for, so the order is created in that same zone rather than
           // relying on the backend's own fallback picking a matching one a
@@ -309,7 +334,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   Future<void> _onRazorpaySuccess(PaymentSuccessResponse response) async {
-    _confirmRazorpayStatus(
+    // The razorpay/status response's own orderId is the authoritative one —
+    // it's confirmed server-side against this exact payment, whereas
+    // _pendingPrimaryOrderId was only a best-effort parse of the earlier
+    // place-order response's (unconfirmed) field names. Falls back to that
+    // if the status call fails or doesn't return one.
+    final confirmedOrderId = await _confirmRazorpayStatus(
       status: 'success',
       paymentId: response.paymentId,
       signature: response.signature,
@@ -318,7 +348,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => OrderSuccessScreen(orderNumber: _pendingOrderNumber),
+        builder: (_) => OrderSuccessScreen(
+          orderNumber: _pendingOrderNumber,
+          orderId: confirmedOrderId ?? _pendingPrimaryOrderId,
+        ),
       ),
     );
   }
@@ -377,15 +410,21 @@ class _PaymentScreenState extends State<PaymentScreen> {
   /// the order's payment status, per `POST /customer/orders/razorpay/status`.
   /// Best-effort — failures here don't block the UI flow already driven by
   /// the Razorpay SDK's own success/error callback.
-  Future<void> _confirmRazorpayStatus({
+  ///
+  /// Returns the response's own `data.orderId` when present — this is the
+  /// primary order's id confirmed server-side against this exact payment,
+  /// more authoritative than the earlier place-order response's own (less
+  /// certain) id field. `null` if the call fails or doesn't carry one, in
+  /// which case the caller should fall back to whatever it already had.
+  Future<int?> _confirmRazorpayStatus({
     required String status,
     String? paymentId,
     String? signature,
   }) async {
     final orderId = _pendingRazorpayOrderId;
-    if (orderId == null) return;
+    if (orderId == null) return null;
     try {
-      await _apiService.post(
+      final response = await _apiService.post(
         '/customer/orders/razorpay/status',
         data: {
           'razorpay_order_id': orderId,
@@ -394,9 +433,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
           'razorpay_signature': ?signature,
         },
       );
+      if (response.data['is_success'] == true) {
+        final data = response.data['data'] as Map<String, dynamic>?;
+        return _asInt(data?['orderId']) ?? _asInt(data?['order_id']);
+      }
     } catch (e) {
       debugPrint('Razorpay status confirmation error: $e');
     }
+    return null;
   }
 
   @override
@@ -435,7 +479,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    l10n.providerWithSlot(state.slot),
+                    l10n.providerWithSlot(
+                      state.bookingProviderName?.isNotEmpty == true
+                          ? state.bookingProviderName!
+                          : l10n.serviceProviderName,
+                      state.slot,
+                    ),
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.muted,
@@ -528,6 +577,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
                               ? '₹${state.platformFee}'
                               : '—'),
                   ),
+                  if (!_isLoadingPlatformFee)
+                    // Each applicable slab (e.g. SGST + CGST) gets its own
+                    // row rather than one combined "GST" line, so the
+                    // customer can see exactly which taxes make up the
+                    // total — see AppState.applicableGstRates.
+                    for (final rate in state.applicableGstRates)
+                      DetailRow(
+                        label: l10n.gstLabel(
+                          rate.taxName,
+                          rate.taxPercent.toString(),
+                        ),
+                        value: '₹${rate.amountFor(state.subtotal)}',
+                      ),
                   TotalRow(label: l10n.totalLabel, value: '₹${state.payable}'),
                 ],
               ),

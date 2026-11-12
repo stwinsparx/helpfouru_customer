@@ -45,6 +45,7 @@ class _LocationMapPickerScreenState extends State<LocationMapPickerScreen> {
   PickedLocation? _resolvedLocation;
   bool _isResolvingAddress = false;
   bool _isSearching = false;
+  bool _isLocating = false;
   List<PlaceSuggestion> _suggestions = [];
 
   @override
@@ -53,9 +54,18 @@ class _LocationMapPickerScreenState extends State<LocationMapPickerScreen> {
     if (widget.initialLocation != null) {
       _center = widget.initialLocation!;
       _resolveAddressForCenter();
-    } else {
-      _useDeviceLocation();
     }
+    // Else: nothing to do yet — [_onMapCreated] triggers the initial GPS
+    // fix once the map (and its controller) actually exists. Calling
+    // [_useDeviceLocation] here instead would just no-op: `GoogleMap.
+    // initialCameraPosition` is read once at first build, before this
+    // state even has a controller to animate the camera with, so a GPS
+    // fix resolved too fast here was lost the same way a slow one is.
+  }
+
+  void _onMapCreated(GoogleMapController controller) {
+    _mapController = controller;
+    if (widget.initialLocation == null) _useDeviceLocation();
   }
 
   @override
@@ -65,23 +75,34 @@ class _LocationMapPickerScreenState extends State<LocationMapPickerScreen> {
     super.dispose();
   }
 
+  /// Fetches a fresh GPS fix and recenters the map on it — used both for
+  /// the initial position and for the "recenter to current location"
+  /// button, since a single fix taken once at [initState] isn't always
+  /// available yet (cold GPS fix, permission prompt still pending) and the
+  /// customer should be able to retry on demand rather than being stuck
+  /// wherever the map happened to land.
   Future<void> _useDeviceLocation() async {
+    setState(() => _isLocating = true);
     final (status, coordinates) =
         await DeviceInfoService.currentLocationStatus();
-    if (status != LocationStatus.available || coordinates == null) {
-      await _resolveAddressForCenter();
-      return;
-    }
-    final parts = coordinates.split(',');
-    final lat = double.tryParse(parts[0]);
-    final lng = double.tryParse(parts[1]);
-    if (lat == null || lng == null) {
-      await _resolveAddressForCenter();
-      return;
-    }
     if (!mounted) return;
-    setState(() => _center = LatLng(lat, lng));
-    _mapController?.animateCamera(CameraUpdate.newLatLng(_center));
+
+    LatLng? target;
+    if (status == LocationStatus.available && coordinates != null) {
+      final parts = coordinates.split(',');
+      final lat = double.tryParse(parts[0]);
+      final lng = double.tryParse(parts[1]);
+      if (lat != null && lng != null) target = LatLng(lat, lng);
+    }
+
+    setState(() => _isLocating = false);
+    if (target == null) {
+      final l10n = AppLocalizations.of(context);
+      showAppToast(context, l10n.couldNotGetCurrentLocationToast);
+      return;
+    }
+    setState(() => _center = target!);
+    await _mapController?.animateCamera(CameraUpdate.newLatLngZoom(target, 16));
     await _resolveAddressForCenter();
   }
 
@@ -163,8 +184,7 @@ class _LocationMapPickerScreenState extends State<LocationMapPickerScreen> {
                           target: _center,
                           zoom: 15,
                         ),
-                        onMapCreated: (controller) =>
-                            _mapController = controller,
+                        onMapCreated: _onMapCreated,
                         onCameraMove: (position) => _center = position.target,
                         onCameraIdle: _onCameraIdle,
                         myLocationButtonEnabled: false,
@@ -250,6 +270,41 @@ class _LocationMapPickerScreenState extends State<LocationMapPickerScreen> {
                       ),
                     ),
                 ],
+              ),
+            ),
+            Positioned(
+              right: 16,
+              // Clears the "SELECTED LOCATION" card below it (which grows
+              // up to ~170px tall with a 2-line address) regardless of how
+              // long the resolved address text ends up being, since both
+              // are positioned from the screen edge, not nested inside it.
+              bottom: 180,
+              child: Material(
+                color: AppColors.danger,
+                shape: const CircleBorder(),
+                elevation: 6,
+                shadowColor: AppColors.danger.withValues(alpha: 0.5),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: _isLocating ? null : _useDeviceLocation,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: _isLocating
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const FaIcon(
+                            FontAwesomeIcons.locationCrosshairs,
+                            size: 20,
+                            color: Colors.white,
+                          ),
+                  ),
+                ),
               ),
             ),
             Align(

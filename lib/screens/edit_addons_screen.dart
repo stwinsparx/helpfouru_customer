@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../models/service_category.dart' show ServiceAddOn, ServiceDetailResult;
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/policy_consent_sheet.dart';
 
 /// Lets the customer change which add-ons are attached to an already-placed
 /// order or sub-order — fetches the full add-on catalog for [serviceId] from
@@ -70,6 +71,12 @@ class _EditAddonsScreenState extends State<EditAddonsScreen> {
   late final Set<int> _selectedAddOnIds = {...widget.initialAddOnIds};
   bool _isSaving = false;
 
+  /// Same checkout policy `BookingScreen` shows before a brand-new order's
+  /// payment — shown here too since changing add-ons on an existing order
+  /// can also trigger a Razorpay charge (for whatever's newly added) via
+  /// [InlineCheckout].
+  static const _checkoutPolicyId = 9;
+
   @override
   void initState() {
     super.initState();
@@ -119,13 +126,27 @@ class _EditAddonsScreenState extends State<EditAddonsScreen> {
     }
   }
 
+  /// Add-ons already on the order can't be removed from here — once "ADDED",
+  /// the row is locked rather than toggleable, since this screen is for
+  /// adding more, not undoing what was already paid for.
   void _toggleAddOn(int addOnId) {
+    if (_isSaving || widget.initialAddOnIds.contains(addOnId)) return;
     setState(() {
       if (!_selectedAddOnIds.remove(addOnId)) _selectedAddOnIds.add(addOnId);
     });
   }
 
+  /// Mirrors `BookingScreen._proceedToPayment`: shows the commission policy
+  /// for explicit agreement before saving — declining (or dismissing) keeps
+  /// the customer here rather than proceeding, so consent is always
+  /// recorded before whatever payment this change may require.
   Future<void> _save() async {
+    final agreed = await showPolicyConsentSheet(
+      context,
+      policyId: _checkoutPolicyId,
+    );
+    if (!agreed || !mounted) return;
+
     final l10n = AppLocalizations.of(context);
     setState(() => _isSaving = true);
     var isSuccess = false;
@@ -231,6 +252,9 @@ class _EditAddonsScreenState extends State<EditAddonsScreen> {
                                 _AddOnRow(
                                   addOn: addOn,
                                   added: _selectedAddOnIds.contains(addOn.id),
+                                  locked: widget.initialAddOnIds.contains(
+                                    addOn.id,
+                                  ),
                                   isLast: addOn == _addOns.last,
                                   onTap: () => _toggleAddOn(addOn.id),
                                 ),
@@ -270,12 +294,18 @@ class _AddOnRow extends StatelessWidget {
   const _AddOnRow({
     required this.addOn,
     required this.added,
+    required this.locked,
     required this.isLast,
     required this.onTap,
   });
 
   final ServiceAddOn addOn;
   final bool added;
+
+  /// True when this add-on was already on the order before this screen
+  /// opened — its button is shown disabled (dimmed, no tap) since it can't
+  /// be removed from here.
+  final bool locked;
   final bool isLast;
   final VoidCallback onTap;
 
@@ -336,21 +366,27 @@ class _AddOnRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          GestureDetector(
-            onTap: onTap,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-              decoration: BoxDecoration(
-                color: added ? AppColors.greenDark : const Color(0xFFE6F7EF),
-                border: Border.all(color: AppColors.mintBorder),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                added ? l10n.added : l10n.add,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: added ? Colors.white : AppColors.greenDark,
+          Opacity(
+            opacity: locked ? 0.5 : 1,
+            child: GestureDetector(
+              onTap: locked ? null : onTap,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: added ? AppColors.greenDark : const Color(0xFFE6F7EF),
+                  border: Border.all(color: AppColors.mintBorder),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  added ? l10n.added : l10n.add,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: added ? Colors.white : AppColors.greenDark,
+                  ),
                 ),
               ),
             ),

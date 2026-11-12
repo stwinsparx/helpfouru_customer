@@ -89,14 +89,7 @@ class _SubCategoryScreenState extends State<SubCategoryScreen> {
               Expanded(
                 child: filtered.isEmpty
                     ? Center(
-                        child: Text(
-                          l10n.noSubCategoriesFound,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: AppColors.muted,
-                          ),
-                        ),
+                        child: EmptyStateCard(title: l10n.noSubCategoriesFound),
                       )
                     : GridView.builder(
                         padding: const EdgeInsets.only(top: 8),

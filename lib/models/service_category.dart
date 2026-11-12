@@ -288,7 +288,12 @@ class ProviderDetail {
     totalReviews: json['total_reviews'] as int? ?? 0,
     completedJobs: json['completed_jobs'] as int? ?? 0,
     about: json['about'] as String?,
-    yearsOfExperience: json['years_of_experience'] as int?,
+    // Observed sent as a decimal-formatted string (e.g. `"1.0"`) rather than
+    // a bare int — a raw `as int?` cast throws on that shape, which was
+    // silently failing this whole profile fetch.
+    yearsOfExperience: num
+        .tryParse(json['years_of_experience']?.toString() ?? '')
+        ?.round(),
   );
 }
 

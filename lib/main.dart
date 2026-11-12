@@ -1,12 +1,26 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/services/locale_controller.dart';
+import 'core/services/push_notification_service.dart';
 import 'l10n/app_localizations.dart';
 import 'models/app_state.dart';
+import 'screens/order_detail_screen.dart';
 import 'screens/splash_screen.dart';
 import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  // Must be registered before runApp — a message that arrives while the
+  // app is backgrounded/terminated is handled on a separate isolate the OS
+  // spawns specifically for this callback, independent of the app's own
+  // widget tree lifecycle.
+  FirebaseMessaging.onBackgroundMessage(firebaseBackgroundMessageHandler);
+  await PushNotificationService.instance.initialize();
   runApp(const HelpFourUApp());
 }
 
@@ -20,20 +34,73 @@ class HelpFourUApp extends StatefulWidget {
 class _HelpFourUAppState extends State<HelpFourUApp> {
   final _state = AppState();
   final _localeController = LocaleController();
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  StreamSubscription<Map<String, dynamic>>? _notificationTapSub;
 
   @override
   void initState() {
     super.initState();
     _localeController.addListener(_onLocaleChanged);
     _localeController.load();
+    _notificationTapSub = PushNotificationService
+        .instance
+        .notificationTaps
+        .stream
+        .listen(_handleNotificationTap);
+    // Picks up the tap that launched the app from fully terminated, if any
+    // — that one can't come through the stream above, since it's captured
+    // by PushNotificationService.initialize() in main() well before this
+    // listener exists to receive it. See consumeInitialTapData's doc.
+    final initialTapData = PushNotificationService.instance
+        .consumeInitialTapData();
+    if (initialTapData != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _handleNotificationTap(initialTapData);
+      });
+    }
   }
 
   void _onLocaleChanged() => setState(() {});
+
+  /// Routes a tapped push notification's `data` payload to the right
+  /// screen — currently just an order's detail screen when `order_id` is
+  /// present, since that's the only payload shape confirmed so far. Any
+  /// other/unrecognised payload is a no-op rather than a crash, since the
+  /// backend's notification payload contract isn't confirmed yet either.
+  ///
+  /// `onMessageOpenedApp`'s tap can in principle fire before this widget's
+  /// first frame has actually attached `_navigatorKey` (a backgrounded app
+  /// being resumed isn't instant) — retrying once post-frame instead of
+  /// just dropping the tap on a `null` navigator means a slow resume can't
+  /// silently eat a notification tap with zero trace.
+  void _handleNotificationTap(Map<String, dynamic> data, {bool isRetry = false}) {
+    debugPrint('Notification tap data: $data (retry=$isRetry)');
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null) {
+      if (isRetry) {
+        debugPrint('Notification tap dropped: no navigator after retry');
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _handleNotificationTap(data, isRetry: true);
+      });
+      return;
+    }
+    final orderId = int.tryParse(data['order_id']?.toString() ?? '');
+    if (orderId == null) {
+      debugPrint('Notification tap dropped: no usable order_id in $data');
+      return;
+    }
+    navigator.push(
+      MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: orderId)),
+    );
+  }
 
   @override
   void dispose() {
     _localeController.removeListener(_onLocaleChanged);
     _localeController.dispose();
+    _notificationTapSub?.cancel();
     _state.dispose();
     super.dispose();
   }
@@ -45,6 +112,7 @@ class _HelpFourUAppState extends State<HelpFourUApp> {
       child: LocaleControllerScope(
         controller: _localeController,
         child: MaterialApp(
+          navigatorKey: _navigatorKey,
           title: 'HelpFourU',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,

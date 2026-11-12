@@ -1,4 +1,3 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:geolocator/geolocator.dart';
@@ -54,11 +53,23 @@ class ProvidersScreen extends StatefulWidget {
     required this.categoryId,
     this.initialFilterId,
     this.initialSubCategoryId,
+    this.showAllUnfiltered = false,
   });
 
   final int categoryId;
   final int? initialFilterId;
   final int? initialSubCategoryId;
+
+  /// Generic "browse all providers" entry points (the Home CTA card, the
+  /// promo banner) have no specific sub-category/filter for the customer to
+  /// have picked — the category itself was chosen arbitrarily, not by the
+  /// user. When true, this skips the mandatory sub-category and order-type
+  /// sheets entirely (no "mandatory or cancel" prompts), hides the
+  /// sub-category FAB, order-type chip and filter chips, and just lists
+  /// every provider for the category — already scoped server-side to
+  /// providers within [ProvidersResult.radiusKm] of the customer — sorted
+  /// so providers available right now come first.
+  final bool showAllUnfiltered;
 
   @override
   State<ProvidersScreen> createState() => _ProvidersScreenState();
@@ -87,17 +98,28 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
   /// when present — e.g. "Turn on location to see providers near you".
   String? _locationMessage;
 
-  /// "lat,lng" actually sent on the last fetch, resolved once per address
-  /// selection (not re-resolved on every filter/tab re-fetch) — `null` means
-  /// still resolving, or resolution failed (see [_locationRequired]).
-  String? _coordinates;
-
-  /// The [AppState.selectedAddress] used to resolve [_coordinates] — compared
-  /// against the current one in [didChangeDependencies] so a re-fetch only
-  /// happens when the customer actually switches address, not on every
-  /// rebuild.
+  /// The [AppState.selectedAddress] last resolved in
+  /// [_resolveLocationAndFetch] — compared against the current one in
+  /// [didChangeDependencies] so a re-fetch only happens when the customer
+  /// actually switches address, not on every rebuild. The resolved
+  /// coordinates themselves only drive [_locationStatus] now — the actual
+  /// provider-list filter is scoped by `zone_id` instead (see
+  /// [_fetchProviders]).
   SavedAddress? _coordinatesForAddress;
   bool _didResolveLocation = false;
+
+  /// "lat,lng" last resolved in [_resolveLocationAndFetch] for whichever
+  /// address/GPS fix this screen is currently using — the coordinates
+  /// [_fetchProviders] resolves `zone_id` for. `null` when location
+  /// couldn't be resolved at all (`_locationRequired` case).
+  String? _coordinatesForZone;
+
+  /// The coordinates [AppState.loadZone] was last called for by this
+  /// screen — compared against [_coordinatesForZone] in [_fetchProviders]
+  /// so a fresh zone lookup only fires when they actually differ (or
+  /// `zoneId` is still unresolved), not on every filter/sub-category/
+  /// order-type re-fetch for the same location.
+  String? _zoneLoadedForCoordinates;
 
   /// Set once the initial fetch resolves, so the mandatory sub-category
   /// sheet is only ever auto-shown the first time — subsequent re-fetches
@@ -107,13 +129,14 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
   /// that case the order-type prompt still fires once, right after the
   /// first fetch, same as it would have after a manually-picked
   /// sub-category.
-  late bool _hasPromptedSubCategory = widget.initialSubCategoryId != null;
+  late bool _hasPromptedSubCategory =
+      widget.initialSubCategoryId != null || widget.showAllUnfiltered;
 
   /// Set once the order-type sheet has been shown for the current
   /// sub-category, so re-fetches from the filter chips or the order-type
   /// FAB don't re-trigger it. Reset whenever the sub-category changes,
   /// since "how soon" is asked fresh for each service.
-  bool _hasPromptedOrderType = false;
+  late bool _hasPromptedOrderType = widget.showAllUnfiltered;
 
   @override
   void initState() {
@@ -167,12 +190,11 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
     }
 
     if (!mounted) return;
-    setState(() => _coordinates = coordinates);
+    _coordinatesForZone = coordinates;
     await _fetchProviders(
       subCategoryId: _selectedSubCategoryId,
       filterId: _selectedFilterId,
       orderType: _orderType,
-      coordinates: coordinates,
       fallbackLocationStatus: status,
     );
   }
@@ -186,11 +208,38 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
     int? subCategoryId,
     int? filterId,
     OrderType? orderType,
-    String? coordinates,
     LocationStatus fallbackLocationStatus = LocationStatus.available,
   }) async {
     setState(() => _isLoading = true);
+    final appState = AppStateScope.of(context);
+    // The zone for this screen's own resolved coordinates (see
+    // `_resolveLocationAndFetch`) may not be loaded yet — e.g. `AppState`'s
+    // last zone lookup was for a different address, failed, or hasn't run
+    // at all. (Re-)resolving it here whenever the coordinates have changed
+    // since the last lookup, or `zoneId` is still unset, guarantees a fresh
+    // attempt for the coordinates this screen is actually using before
+    // every fetch (including filter/sub-category/order-type re-fetches),
+    // rather than depending on some other screen (splash, home) having
+    // already resolved it for the same location — and without re-hitting
+    // the zone endpoint on every single re-fetch once it has resolved.
+    if (_coordinatesForZone != null &&
+        (_coordinatesForZone != _zoneLoadedForCoordinates ||
+            appState.zoneId == null)) {
+      _zoneLoadedForCoordinates = _coordinatesForZone;
+      await appState.loadZone(coordinates: _coordinatesForZone);
+      if (!mounted) return;
+    } else if (appState.zoneId == null && appState.zoneLoadFuture != null) {
+      await appState.zoneLoadFuture;
+      if (!mounted) return;
+    }
     try {
+      // `coordinates` is still resolved above (and still drives the
+      // location-permission UI/`_locationRequired` handling) but is no
+      // longer sent to the backend here — `zone_id` (resolved once on app
+      // launch, see `AppState.loadZone`) replaces it for filtering, so
+      // results are scoped to the customer's zone directly rather than the
+      // backend re-deriving a zone from raw lat/long on every request.
+      final zoneId = appState.zoneId;
       final response = await _apiService.get(
         '/customer/services/${widget.categoryId}/providers',
         queryParameters: {
@@ -199,19 +248,34 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
           if (orderType != null) 'availability': orderType.apiValue,
           if (orderType == OrderType.instant)
             'availability_window_minutes': _instantWindowMinutes,
+          'zone_id': ?zoneId,
         },
-        options: Options(
-          headers: {'coordinates': ?coordinates ?? _coordinates},
-        ),
       );
       if (response.statusCode == 200 && response.data['is_success'] == true) {
         final result = ProvidersResult.fromJson(
           response.data['data'] as Map<String, dynamic>,
         );
+        var providers = result.providers;
+        if (widget.showAllUnfiltered) {
+          // Available-now providers first, then nearest-first among the
+          // rest — "who is online and in radius" sorted to the top, rather
+          // than whatever order the backend happens to return.
+          providers = [...providers]..sort((a, b) {
+            if (a.isAvailableNow != b.isAvailableNow) {
+              return a.isAvailableNow ? -1 : 1;
+            }
+            final da = a.distanceKm;
+            final db = b.distanceKm;
+            if (da == null && db == null) return 0;
+            if (da == null) return 1;
+            if (db == null) return -1;
+            return da.compareTo(db);
+          });
+        }
         setState(() {
           _subCategories = result.subCategories;
           _serviceFilters = result.serviceFilters;
-          _providers = result.providers;
+          _providers = providers;
           _locationRequired = result.locationRequired;
           _radiusKm = result.radiusKm;
           if (result.locationRequired) {
@@ -351,6 +415,23 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
     );
   }
 
+  /// [_providers] in [ProvidersScreen.showAllUnfiltered] mode has one row
+  /// per *service* a provider offers, so the same provider can appear
+  /// several times — collapsed here to one row per provider (first/cheapest
+  /// listing wins, since [_providers] is already sorted available-first,
+  /// nearest-first) so the list shows one card per person. The normal
+  /// (sub-category-scoped) flow already has at most one row per provider,
+  /// so this is a no-op passthrough there.
+  List<ProviderListing> get _displayProviders {
+    if (!widget.showAllUnfiltered) return _providers;
+    final seen = <int>{};
+    final result = <ProviderListing>[];
+    for (final p in _providers) {
+      if (seen.add(p.id)) result.add(p);
+    }
+    return result;
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
@@ -358,7 +439,7 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.screenBg,
-      floatingActionButton: _subCategories.isEmpty
+      floatingActionButton: (widget.showAllUnfiltered || _subCategories.isEmpty)
           ? null
           : FloatingActionButton.extended(
               onPressed: _changeSubCategory,
@@ -382,16 +463,18 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
           children: [
             MiniHeader(
-              title: state.categoryName ?? '',
+              title: widget.showAllUnfiltered
+                  ? l10n.providersScreenTitle
+                  : (state.categoryName ?? ''),
               subtitle: state.subCategoryName != null
                   ? l10n.providersNearbyCount(
                       state.subCategoryName!,
-                      _providers.length,
+                      _displayProviders.length,
                     )
-                  : l10n.providersCount(_providers.length),
+                  : l10n.providersCount(_displayProviders.length),
               onBack: () => Navigator.of(context).pop(),
             ),
-            if (_orderType != null)
+            if (!widget.showAllUnfiltered && _orderType != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: GestureDetector(
@@ -438,7 +521,7 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
                   ),
                 ),
               ),
-            if (_serviceFilters.isNotEmpty)
+            if (!widget.showAllUnfiltered && _serviceFilters.isNotEmpty)
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -469,25 +552,20 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
                 message: _locationMessage,
                 onRetry: _retryLocation,
               )
-            else if (_providers.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 40),
-                child: Center(
-                  child: Text(
-                    _radiusKm != null
-                        ? l10n.noProvidersWithinRadius(_radiusKm!)
-                        : l10n.noProvidersFound,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                ),
+            else if (_displayProviders.isEmpty)
+              EmptyStateCard(
+                title: _radiusKm != null
+                    ? l10n.noProvidersWithinRadius(_radiusKm!)
+                    : l10n.noProvidersFound,
               )
             else
-              ..._providers.map(
-                (p) => ProviderCard(
+              ..._displayProviders.map((p) {
+                void openProfile() => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => ProviderProfileScreen(providerId: p.id),
+                  ),
+                );
+                return ProviderCard(
                   name: p.name,
                   role: p.serviceSubCategoryName ?? p.serviceCategoryName ?? '',
                   rating: p.rating.toString(),
@@ -498,21 +576,26 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
                   jobs: l10n.jobsCount(p.completedJobs),
                   availabilityLabel: _availabilityLabel(p),
                   isAvailableNow: p.isAvailableNow,
-                  onViewProfile: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => ProviderProfileScreen(providerId: p.id),
-                    ),
-                  ),
-                  onBook: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => BookingScreen(
-                        serviceId: p.serviceId,
-                        isInstantOrder: _orderType == OrderType.instant,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+                  onViewProfile: openProfile,
+                  // A provider can offer several services (that's exactly
+                  // why [_displayProviders] collapses multiple rows down to
+                  // one card per provider in showAllUnfiltered mode), so
+                  // there's no single unambiguous service left to book
+                  // straight from this list — both actions open the
+                  // provider's profile, where each of their services has
+                  // its own "book" action.
+                  onBook: widget.showAllUnfiltered
+                      ? openProfile
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => BookingScreen(
+                              serviceId: p.serviceId,
+                              isInstantOrder: _orderType == OrderType.instant,
+                            ),
+                          ),
+                        ),
+                );
+              }),
           ],
         ),
       ),

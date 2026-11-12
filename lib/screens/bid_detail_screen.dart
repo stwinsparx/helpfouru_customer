@@ -370,15 +370,9 @@ class _BidDetailScreenState extends State<BidDetailScreen> {
         SectionHead(title: l10n.quotesReceivedTitle),
 
         if (result.providerBids.isEmpty)
-          Padding(
+          EmptyStateCard(
+            title: l10n.noQuotesYet,
             padding: const EdgeInsets.symmetric(vertical: 30),
-            child: Center(
-              child: Text(
-                l10n.noQuotesYet,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
-              ),
-            ),
           )
         else
           ...result.providerBids.map(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -142,6 +143,57 @@ class CategoryTile extends StatelessWidget {
       width: 24,
       height: 24,
       child: SvgPicture.asset(localIconAsset!, fit: BoxFit.contain),
+    );
+  }
+}
+
+/// Shared "nothing here" placeholder — the same illustration + title +
+/// optional subtitle used everywhere a list/grid can come back empty
+/// (orders, bids, addresses, categories, search results, emergency
+/// contacts, etc.) so every screen's empty state looks and reads the same.
+class EmptyStateCard extends StatelessWidget {
+  const EmptyStateCard({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.padding = const EdgeInsets.symmetric(vertical: 40),
+  });
+
+  final String title;
+  final String? subtitle;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: padding,
+      child: Column(
+        children: [
+          SvgPicture.asset(
+            'assets/icons/illustrations/no_data.svg',
+            width: 120,
+            height: 120,
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 5),
+            Text(
+              subtitle!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -366,6 +418,105 @@ class SectionHead extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Typewriter-cycles through [hints] — types each one out a character at a
+/// time, holds it for [holdDuration], erases it, then moves to the next
+/// (looping forever). Used in place of a static placeholder on the Home
+/// screen's search bar (a plain `Text`) and overlaid behind the real search
+/// screen's `TextField` (whose own `hintText` can't animate on its own) so
+/// both search entry points show the same continuously-typing "Search
+/// service category… / Search service sub category…" placeholder.
+class AnimatedSearchHint extends StatefulWidget {
+  const AnimatedSearchHint({
+    super.key,
+    required this.hints,
+    this.typingSpeed = const Duration(milliseconds: 45),
+    this.erasingSpeed = const Duration(milliseconds: 25),
+    this.holdDuration = const Duration(milliseconds: 1200),
+    this.style,
+  });
+
+  final List<String> hints;
+  final Duration typingSpeed;
+  final Duration erasingSpeed;
+  final Duration holdDuration;
+  final TextStyle? style;
+
+  @override
+  State<AnimatedSearchHint> createState() => _AnimatedSearchHintState();
+}
+
+class _AnimatedSearchHintState extends State<AnimatedSearchHint> {
+  Timer? _timer;
+  int _hintIndex = 0;
+  int _charCount = 0;
+  bool _isErasing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleNextTick();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleNextTick() {
+    if (widget.hints.isEmpty) return;
+    _timer = Timer(
+      _isErasing ? widget.erasingSpeed : widget.typingSpeed,
+      _tick,
+    );
+  }
+
+  void _tick() {
+    final current = widget.hints[_hintIndex];
+    if (!_isErasing) {
+      if (_charCount < current.length) {
+        setState(() => _charCount++);
+        _scheduleNextTick();
+        return;
+      }
+      // Fully typed — hold, then start erasing, unless this is the only
+      // hint (nothing to cycle to, so just leave it fully typed).
+      if (widget.hints.length == 1) return;
+      _timer = Timer(widget.holdDuration, () {
+        setState(() => _isErasing = true);
+        _scheduleNextTick();
+      });
+      return;
+    }
+    if (_charCount > 0) {
+      setState(() => _charCount--);
+      _scheduleNextTick();
+      return;
+    }
+    setState(() {
+      _isErasing = false;
+      _hintIndex = (_hintIndex + 1) % widget.hints.length;
+    });
+    _scheduleNextTick();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.hints.isEmpty) return const SizedBox.shrink();
+    final visible = widget.hints[_hintIndex].substring(0, _charCount);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Text(
+        visible,
+        textAlign: TextAlign.left,
+        overflow: TextOverflow.clip,
+        maxLines: 1,
+        style: widget.style,
       ),
     );
   }

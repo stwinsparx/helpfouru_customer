@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../core/services/zone_service.dart';
 import '../l10n/app_localizations.dart';
 import 'service_category.dart';
 
@@ -133,12 +136,15 @@ class SavedAddress {
   );
 
   /// Request body for `POST /addresses` (create) and
-  /// `PUT /addresses/:addressId` (update) — same shape either way.
+  /// `PUT /addresses/:addressId` (update) — same shape either way. Mirrors
+  /// `fromJson`'s field names exactly: the backend's `city`/`state` fields
+  /// are themselves the numeric ids (sent/received as strings), not
+  /// `city_id`/`state_id`.
   Map<String, dynamic> toRequestJson() => {
     'address': addressText,
     'landmark': landmark,
-    'city_id': cityId,
-    'state_id': stateId,
+    'city': cityId,
+    'state': stateId,
     'pincode': pincode,
     'coordinates': coordinates,
     'type_of_address': typeOfAddress,
@@ -200,6 +206,26 @@ class ExtraService {
       addons.where((a) => a.id != null).map((a) => a.id!).toList();
 }
 
+/// A single GST slab (e.g. `{"tax_name": "SGST", "tax_percent": 9}`), from
+/// the `gst` array `GET /customer/platform-fee` returns alongside the
+/// platform fee — see [AppState.gstRates]/[AppState.gstTotal].
+class GstRate {
+  const GstRate({required this.taxName, required this.taxPercent});
+
+  final String taxName;
+  final num taxPercent;
+
+  factory GstRate.fromJson(Map<String, dynamic> json) => GstRate(
+    taxName: json['tax_name']?.toString() ?? '',
+    taxPercent: num.tryParse(json['tax_percent']?.toString() ?? '') ?? 0,
+  );
+
+  /// This slab's own rupee amount on [subtotal] — e.g. CGST 9% of ₹1000 is
+  /// ₹90 — rounded the same way [AppState.gstTotal] rounds the combined
+  /// figure, so individual slab rows sum to that total.
+  int amountFor(int subtotal) => (subtotal * taxPercent / 100).round();
+}
+
 /// Mirrors the `state` object in the web prototype's app.js.
 ///
 /// [category] and [sub] hold display strings for the currently selected
@@ -218,7 +244,6 @@ class ExtraService {
 class AppState extends ChangeNotifier {
   String category = 'AC Repair';
   String sub = 'AC Service';
-  String provider = 'Rajesh Kumar';
 
   /// The selected slot's `label`, exactly as returned by
   /// `GET /customer/slots` — sent back verbatim as `slot` when creating an
@@ -255,9 +280,11 @@ class AppState extends ChangeNotifier {
 
   /// The service and provider currently being booked, set by
   /// `BookingScreen` once `GET /customer/service-detail/:serviceId`
-  /// resolves. Read by `PaymentScreen` to build the place-order request.
+  /// resolves. Read by `PaymentScreen` to build the place-order request and
+  /// to show the real provider's name on the summary card.
   int? bookingServiceId;
   int? bookingProviderId;
+  String? bookingProviderName;
 
   /// Extra services bundled onto this order from the same provider, picked
   /// via `BookingScreen`'s "Add More Services" option before checkout — see
@@ -280,6 +307,38 @@ class AppState extends ChangeNotifier {
   /// backend's own "same zone as order creation" contract.
   int? platformFeeZoneId;
 
+  /// The GST slabs for the checkout summary, from the same
+  /// `GET /customer/platform-fee` response as [platformFee] (its `gst`
+  /// array, e.g. `[{"tax_name": "SGST", "tax_percent": 9}, ...]`). Empty
+  /// until that fetch resolves; [gstTotal]/[payable] treat an empty list as
+  /// "no GST" rather than blocking.
+  List<GstRate> gstRates = const [];
+
+  /// The GST slabs actually charged on this order — IGST (inter-state) and
+  /// SGST+CGST (intra-state) are alternatives, never both charged on the
+  /// same order, so if the backend's `gst` array includes an IGST slab,
+  /// that's used on its own; otherwise every other slab (SGST, CGST, etc.)
+  /// applies. Shown as individual rows (not combined into one "GST" line)
+  /// so e.g. SGST 9% and CGST 9% each appear separately when both apply.
+  List<GstRate> get applicableGstRates {
+    final igst = gstRates.where(
+      (g) => g.taxName.trim().toUpperCase() == 'IGST',
+    );
+    if (igst.isNotEmpty) return igst.toList();
+    return gstRates;
+  }
+
+  /// Combined GST percentage across [applicableGstRates], applied to
+  /// [subtotal] — service + add-ons + extra-services, before the platform
+  /// fee, matching how GST is normally charged on the goods/service amount
+  /// rather than on a platform's own convenience fee.
+  num get gstPercent =>
+      applicableGstRates.fold(0, (sum, g) => sum + g.taxPercent);
+
+  /// The actual GST amount for [subtotal] at [gstPercent], rounded to the
+  /// nearest rupee the same way [platformFee] already is.
+  int get gstTotal => (subtotal * gstPercent / 100).round();
+
   /// The customer's saved address book, from `GET /addresses` — see
   /// [SavedAddress]. Shared between `SavedAddressesScreen` and the home
   /// screen's location picker. Empty until [setAddresses] is called
@@ -295,9 +354,20 @@ class AppState extends ChangeNotifier {
 
   /// Picks [address] as the active delivery location, or clears back to the
   /// live GPS location when `null` (the "Use current location" option).
+  /// Re-resolves the zone for the new location too, so `zone_id`/`zoneName`
+  /// (shown in the header as `zone:zoneName`) always match whatever address
+  /// is currently selected rather than staying pinned to the GPS zone
+  /// resolved at launch.
   void selectAddress(SavedAddress? address) {
     selectedAddress = address;
+    // Cleared synchronously so the header falls back to the address line
+    // (or, on "Use current location", `_currentAddress`) rather than
+    // briefly showing the *previous* location's zone while the new one
+    // resolves below.
+    zoneId = null;
+    zoneName = null;
     notifyListeners();
+    unawaited(loadZone(coordinates: address?.coordinates));
   }
 
   /// Replaces the whole address book — called after `GET /addresses`
@@ -352,13 +422,19 @@ class AppState extends ChangeNotifier {
       extraServices.fold(0, (sum, s) => sum + s.totalPrice);
 
   int get subtotal => amount + addonsTotal + extraServicesTotal;
-  int get payable => subtotal + (platformFee ?? 0);
+  int get payable => subtotal + (platformFee ?? 0) + gstTotal;
 
-  /// Records the platform fee + the zone it was calculated for. Called by
-  /// `PaymentScreen` once `GET /customer/platform-fee` resolves.
-  void setPlatformFee({required int fee, int? zoneId}) {
+  /// Records the platform fee + the zone it was calculated for, plus the
+  /// GST slabs to charge on [subtotal]. Called by `PaymentScreen` once
+  /// `GET /customer/platform-fee` resolves.
+  void setPlatformFee({
+    required int fee,
+    int? zoneId,
+    List<GstRate> gst = const [],
+  }) {
     platformFee = fee;
     platformFeeZoneId = zoneId;
+    gstRates = gst;
     notifyListeners();
   }
 
@@ -471,6 +547,65 @@ class AppState extends ChangeNotifier {
     subCategoryId = id;
     subCategoryName = name;
     if (name != null) sub = name;
+    notifyListeners();
+  }
+
+  /// The customer's resolved service zone, from `GET /customer/zone` — see
+  /// [loadZone]. `null` until that resolves (or if it fails/GPS is
+  /// unavailable), in which case screens that filter by zone simply omit
+  /// `zone_id` rather than guessing one.
+  int? zoneId;
+  String? zoneName;
+
+  final ZoneService _zoneService = ZoneService();
+
+  /// The in-flight (or most recently completed) [loadZone] call — screens
+  /// that must not fetch zone-filtered data with a stale/missing [zoneId]
+  /// (e.g. `ProvidersScreen`) can `await` this to line up with whichever
+  /// lookup is currently running, instead of racing it. `null` until
+  /// [loadZone] is called for the first time.
+  Future<void>? zoneLoadFuture;
+
+  /// The `coordinates` (or `null` for live GPS) [zoneId] was last
+  /// successfully resolved for — lets [loadZone] skip the network call
+  /// entirely when asked again for the same location. Without this, every
+  /// freshly-built screen that resolves its own coordinates and calls
+  /// `loadZone` (e.g. a new `ProvidersScreen` each time the customer opens a
+  /// different category) re-hits `GET /customer/zone` even though the
+  /// previous screen just resolved the exact same zone moments earlier —
+  /// each one costing a real server round-trip (seen in practice: 600ms-1s)
+  /// for a result that hadn't changed.
+  String? _zoneResolvedForCoordinates;
+
+  /// Resolves the current zone from live GPS and stores it — called once on
+  /// app launch (see `SplashScreen`) so the zone is ready before the home
+  /// screen's header and any zone-filtered screen (providers list,
+  /// emergency contacts) need it. Safe to call again later (e.g. a manual
+  /// retry) since it just overwrites the previous zone.
+  ///
+  /// [coordinates] (`"lat,lng"`), when given, resolves the zone for that
+  /// location instead of live GPS — see [selectAddress].
+  ///
+  /// No-ops (beyond returning immediately) when [zoneId] is already resolved
+  /// for this exact [coordinates] value — pass [force] to bypass this, e.g.
+  /// for an explicit manual retry after a previous failure.
+  Future<void> loadZone({String? coordinates, bool force = false}) {
+    if (!force &&
+        zoneId != null &&
+        coordinates == _zoneResolvedForCoordinates) {
+      return zoneLoadFuture ?? Future.value();
+    }
+    final future = _loadZone(coordinates);
+    zoneLoadFuture = future;
+    return future;
+  }
+
+  Future<void> _loadZone(String? coordinates) async {
+    final zone = await _zoneService.fetchCurrentZone(coordinates: coordinates);
+    if (zone == null) return;
+    zoneId = zone.id;
+    zoneName = zone.zoneName;
+    _zoneResolvedForCoordinates = coordinates;
     notifyListeners();
   }
 }

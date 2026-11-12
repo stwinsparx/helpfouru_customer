@@ -166,6 +166,19 @@ class DeviceInfoService {
   /// "turn on location" / "open settings" UI rather than a generic empty
   /// state. Requests permission (prompting the OS dialog) if not yet
   /// decided, same as [_currentPosition].
+  /// Coordinates (and when they were obtained) from the last fresh
+  /// [Geolocator.getCurrentPosition] call this app session, shared across
+  /// every caller — "Use current location" mode re-resolves a fix from
+  /// scratch on every fresh `ProvidersScreen` push (e.g. each time the
+  /// customer opens a different category from Home), and a cold GPS fix
+  /// commonly takes several seconds, which was the dominant chunk of that
+  /// screen's "too slow to open" feel. Reusing a fix this recent is
+  /// indistinguishable from a fresh one for picking a service zone/provider
+  /// list, so there's no accuracy tradeoff worth a multi-second wait.
+  static Position? _cachedPosition;
+  static DateTime? _cachedPositionAt;
+  static const _positionCacheTtl = Duration(minutes: 2);
+
   static Future<(LocationStatus, String?)> currentLocationStatus() async {
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -182,11 +195,24 @@ class DeviceInfoService {
         return (LocationStatus.permissionDeniedForever, null);
       }
 
+      final cachedAt = _cachedPositionAt;
+      final cached = _cachedPosition;
+      if (cached != null &&
+          cachedAt != null &&
+          DateTime.now().difference(cachedAt) < _positionCacheTtl) {
+        return (
+          LocationStatus.available,
+          '${cached.latitude},${cached.longitude}',
+        );
+      }
+
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.medium,
         ),
       );
+      _cachedPosition = position;
+      _cachedPositionAt = DateTime.now();
       return (
         LocationStatus.available,
         '${position.latitude},${position.longitude}',

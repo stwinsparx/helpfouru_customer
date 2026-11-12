@@ -4,15 +4,23 @@ import '../l10n/app_localizations.dart';
 import '../models/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'order_detail_screen.dart';
+import 'orders_screen.dart';
 import 'shell.dart';
 
 /// Shown right after a successful `POST /customer/place-order` call.
 class OrderSuccessScreen extends StatelessWidget {
-  const OrderSuccessScreen({super.key, this.orderNumber});
+  const OrderSuccessScreen({super.key, this.orderNumber, this.orderId});
 
   /// The real order number/id from the place-order response, when the API
   /// returned one.
   final String? orderNumber;
+
+  /// The primary order's own numeric id, when the place-order response
+  /// carried a recognisable one (see `PaymentScreen._pendingPrimaryOrderId`)
+  /// — lets "View Order" open that order's detail page directly instead of
+  /// just the orders list. `null` falls back to the list, same as before.
+  final int? orderId;
 
   void _backToHome(BuildContext context) {
     Navigator.of(context).pushAndRemoveUntil(
@@ -22,11 +30,31 @@ class OrderSuccessScreen extends StatelessWidget {
   }
 
   void _viewOrder(BuildContext context) {
-    // Pop back to the existing AppShell already in the stack (rather than
-    // pushing a new one) so AppShell.goToTab can find it as an ancestor,
-    // then land on the Orders tab for this order's history/tracking.
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    AppShell.goToTab(context, 1);
+    // Captured before OrdersScreen.openAndRefresh runs, which pops this
+    // screen off the stack (see the note below) — a NavigatorState
+    // reference stays valid after that pop even though `context` itself
+    // (tied to this now-unmounted widget) would no longer be safe to
+    // resolve new lookups from.
+    final navigator = Navigator.of(context);
+
+    // OrdersScreen.openAndRefresh -> AppShell.goToTab already pops back to
+    // the existing AppShell in the stack and switches to the Orders tab —
+    // popping here first (as an earlier version of this did) removed
+    // OrderSuccessScreen from the tree before that call ran, leaving it
+    // with a defunct context that could no longer find AppShell as an
+    // ancestor, so the tab switch silently no-opped and the app was left
+    // on whatever tab was already active instead of landing on Orders.
+    OrdersScreen.openAndRefresh(context);
+
+    // Land on the orders tab first (so the back stack behind the detail
+    // page is the orders list, not this success screen) then push detail
+    // on top of it, same as tapping an order row would.
+    final id = orderId;
+    if (id != null) {
+      navigator.push(
+        MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: id)),
+      );
+    }
   }
 
   @override

@@ -1,11 +1,25 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:image_picker/image_picker.dart';
+import '../core/services/api_service.dart';
+import '../core/services/token_storage.dart';
 import '../l10n/app_localizations.dart';
-import '../models/current_user.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 
 /// Editable account details reached from Profile → Personal Information.
+///
+/// Name, email and photo are saved via `POST /auth/save-detail`'s
+/// `userDetail` block — the same endpoint `SaveProfileScreen` already uses
+/// right after onboarding, reused here for a returning customer's edits.
+/// `userDetail.zone_id` is carried through unchanged from whatever's
+/// already on the stored auth record (this screen doesn't offer a way to
+/// change it), since the backend expects the full object on every save,
+/// not just the fields that changed. Address editing stays entirely on the
+/// separate Saved Addresses screen — this call's own `addressDetail` block
+/// is deliberately left out here to avoid two different flows editing the
+/// same data through two different endpoints.
 class PersonalInfoScreen extends StatefulWidget {
   const PersonalInfoScreen({super.key});
 
@@ -14,28 +28,38 @@ class PersonalInfoScreen extends StatefulWidget {
 }
 
 class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
+  final _apiService = ApiService();
+  final _picker = ImagePicker();
   final _name = TextEditingController();
   final _mobile = TextEditingController();
   final _email = TextEditingController();
-  final _address = TextEditingController(text: 'e 27 Adarsh nagar');
-  final _landmark = TextEditingController();
-  final _city = TextEditingController(text: 'Udaipur');
-  final _state = TextEditingController(text: 'Rajasthan');
-  final _pin = TextEditingController(text: '313001');
 
   bool _dirty = false;
+  bool _isSaving = false;
+  bool _isUploadingPhoto = false;
   String _initials = '?';
 
-  List<TextEditingController> get _controllers => [
-    _name,
-    _mobile,
-    _email,
-    _address,
-    _landmark,
-    _city,
-    _state,
-    _pin,
-  ];
+  /// The rest of the stored `user` object (zone_id, existing photo url,
+  /// etc.) — carried through on save untouched except for whatever this
+  /// screen actually edits (name/email/photo), since `save-detail` expects
+  /// the full `userDetail` object each time, not a partial patch.
+  Map<String, dynamic> _userData = const {};
+
+  /// Set once a new photo is picked and uploaded — overrides
+  /// `_userData['img']` in the save payload and as what the avatar shows,
+  /// without needing a full profile refetch just to see the new photo.
+  String? _uploadedPhotoUrl;
+
+  /// What the avatar actually shows — a freshly uploaded photo takes
+  /// priority over whatever was already on the stored user record.
+  String? get _currentPhotoUrl {
+    final uploaded = _uploadedPhotoUrl;
+    if (uploaded != null && uploaded.isNotEmpty) return uploaded;
+    final existing = _userData['img'] as String?;
+    return (existing != null && existing.isNotEmpty) ? existing : null;
+  }
+
+  List<TextEditingController> get _controllers => [_name, _email];
 
   @override
   void initState() {
@@ -46,16 +70,58 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
     }
   }
 
+  /// Fetches the latest profile from `GET /auth/me` (bound to this
+  /// screen's `RefreshIndicator`, and also called once on open) so the
+  /// fields shown here reflect whatever's actually saved server-side —
+  /// e.g. a change made in another session — rather than only whatever
+  /// was last cached locally. Falls back to the cached copy if the call
+  /// fails, same "never look logged-out over a flaky connection" reasoning
+  /// as `CurrentUser.load`, which this intentionally duplicates rather
+  /// than calls: that helper only returns the trimmed name/email/phone
+  /// shape, but this screen needs the rest of the raw `user` object too
+  /// (`img`, and anything else `save-detail` expects echoed back
+  /// unchanged).
   Future<void> _loadCurrentUser() async {
-    final user = await CurrentUser.load();
+    Map<String, dynamic>? user;
+    try {
+      final response = await _apiService.get('/auth/me');
+      final isSuccess =
+          response.data is Map && response.data['is_success'] == true;
+      if (isSuccess) {
+        user = response.data['data']?['user'] as Map<String, dynamic>?;
+        if (user != null) {
+          final authData = await TokenStorage.readAuthData();
+          await TokenStorage.saveAuthData({...authData ?? {}, 'user': user});
+        }
+      }
+    } catch (e) {
+      debugPrint('Personal info /auth/me fetch error: $e');
+    }
+    if (user == null) {
+      final authData = await TokenStorage.readAuthData();
+      user = authData?['user'] as Map<String, dynamic>?;
+    }
     if (!mounted || user == null) return;
-    _name.text = user.name;
-    _mobile.text = user.phone;
-    _email.text = user.email;
+    final name = user['name'] as String? ?? '';
+    _name.text = name;
+    _mobile.text = user['phone'] as String? ?? '';
+    _email.text = user['email'] as String? ?? '';
     setState(() {
-      _initials = user.initials;
+      _userData = user!;
+      _initials = _initialsFor(name);
       _dirty = false;
+      // A freshly fetched profile supersedes whatever was uploaded in this
+      // session's local state — otherwise a pull-to-refresh right after
+      // picking a new photo (but before saving) would keep showing the
+      // not-yet-saved pick instead of the server's own current value.
+      _uploadedPhotoUrl = null;
     });
+  }
+
+  String _initialsFor(String name) {
+    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
+    final letters = parts.take(2).map((p) => p[0].toUpperCase()).join();
+    return letters.isEmpty ? '?' : letters;
   }
 
   void _markDirty() {
@@ -67,12 +133,83 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
     for (final c in _controllers) {
       c.dispose();
     }
+    _mobile.dispose();
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _changePhoto() async {
+    final l10n = AppLocalizations.of(context);
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _isUploadingPhoto = true);
+    try {
+      final url = await _apiService.uploadFileTo(
+        '/upload/public',
+        picked.path,
+        fileKey: 'image',
+      );
+      if (!mounted) return;
+      setState(() {
+        _uploadedPhotoUrl = url;
+        _dirty = true;
+      });
+    } catch (e) {
+      debugPrint('Profile photo upload error: $e');
+      if (mounted) showAppToast(context, l10n.photoUploadFailedToast);
+    } finally {
+      if (mounted) setState(() => _isUploadingPhoto = false);
+    }
+  }
+
+  Future<void> _save() async {
     final l10n = AppLocalizations.of(context);
     FocusScope.of(context).unfocus();
+    setState(() => _isSaving = true);
+    var didSucceed = false;
+    String? errorMessage;
+    try {
+      final response = await _apiService.post(
+        '/auth/save-detail',
+        data: {
+          'userDetail': {
+            ..._userData,
+            'name': _name.text.trim(),
+            'email': _email.text.trim(),
+            'img': _uploadedPhotoUrl ?? _userData['img'],
+          },
+        },
+      );
+      didSucceed = response.data['is_success'] == true;
+      if (!didSucceed) {
+        errorMessage = response.data['message'] as String?;
+      }
+    } catch (e) {
+      debugPrint('Save personal info API error: $e');
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+    if (!mounted) return;
+    if (!didSucceed) {
+      showAppToast(context, errorMessage ?? l10n.couldNotSaveProfile);
+      return;
+    }
+    // Keeps the locally-stored auth record in step with what was just
+    // saved, so re-opening this screen (or anything else reading
+    // CurrentUser) reflects the edit without needing a full re-login.
+    final authData = await TokenStorage.readAuthData();
+    if (authData != null) {
+      final updatedUser = Map<String, dynamic>.from(_userData)
+        ..['name'] = _name.text.trim()
+        ..['email'] = _email.text.trim()
+        ..['img'] = _uploadedPhotoUrl ?? _userData['img'];
+      await TokenStorage.saveAuthData({...authData, 'user': updatedUser});
+      if (!mounted) return;
+      setState(() => _userData = updatedUser);
+    }
+    if (!mounted) return;
     setState(() => _dirty = false);
     showAppToast(context, l10n.profileUpdatedToast);
   }
@@ -83,264 +220,170 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
     return Scaffold(
       backgroundColor: AppColors.screenBg,
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          children: [
-            MiniHeader(title: l10n.personalInformationHeader),
+        child: RefreshIndicator(
+          color: AppColors.blue,
+          onRefresh: _loadCurrentUser,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            children: [
+              MiniHeader(title: l10n.personalInformationHeader),
 
-            // Avatar with a change-photo affordance.
-            Center(
-              child: Column(
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        width: 84,
-                        height: 84,
-                        alignment: Alignment.center,
-                        decoration: const BoxDecoration(
-                          gradient: AppGradients.avatar,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          _initials,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w900,
+              // Avatar with a change-photo affordance.
+              Center(
+                child: Column(
+                  children: [
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 84,
+                          height: 84,
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.antiAlias,
+                          decoration: const BoxDecoration(
+                            gradient: AppGradients.avatar,
+                            shape: BoxShape.circle,
                           ),
+                          child: _currentPhotoUrl != null
+                              ? CachedNetworkImage(
+                                  imageUrl: _currentPhotoUrl!,
+                                  width: 84,
+                                  height: 84,
+                                  fit: BoxFit.cover,
+                                  errorWidget: (context, url, error) => Text(
+                                    _initials,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 28,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                )
+                              : Text(
+                                  _initials,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
                         ),
-                      ),
-                      Positioned(
-                        right: -2,
-                        bottom: -2,
-                        child: GestureDetector(
-                          onTap: () => showAppToast(
-                            context,
-                            l10n.photoPickerOpenedToast,
-                          ),
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: AppColors.line,
-                                width: 2,
-                              ),
-                            ),
-                            child: const FaIcon(
-                              FontAwesomeIcons.camera,
-                              size: 12,
-                              color: AppColors.blue,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Pill(label: l10n.verifiedAccountBadge, fontSize: 9),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.basicDetails,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  LabeledField(
-                    label: l10n.fullNameLabel,
-                    child: TextField(
-                      controller: _name,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: appInputDecoration(l10n.enterYourNameHint),
-                    ),
-                  ),
-                  LabeledField(
-                    label: l10n.mobileNumberFieldLabel,
-                    child: TextField(
-                      controller: _mobile,
-                      keyboardType: TextInputType.phone,
-                      decoration: appInputDecoration(l10n.enterMobileNumberHint)
-                          .copyWith(
-                            prefixIcon: const Padding(
-                              padding: EdgeInsets.only(left: 14, right: 8),
-                              child: Text(
-                                '+91',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.ink,
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: GestureDetector(
+                            onTap: _isUploadingPhoto ? null : _changePhoto,
+                            child: Container(
+                              width: 30,
+                              height: 30,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppColors.line,
+                                  width: 2,
                                 ),
                               ),
-                            ),
-                            prefixIconConstraints: const BoxConstraints(
-                              minWidth: 0,
-                              minHeight: 0,
+                              child: _isUploadingPhoto
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(7),
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const FaIcon(
+                                      FontAwesomeIcons.camera,
+                                      size: 12,
+                                      color: AppColors.blue,
+                                    ),
                             ),
                           ),
+                        ),
+                      ],
                     ),
-                  ),
-                  LabeledField(
-                    label: l10n.emailAddressLabel,
-                    child: TextField(
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: appInputDecoration(l10n.emailHint),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.locationDetailsLabel,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF8190A1),
-                      letterSpacing: 0.9,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  _LocationField(
-                    label: l10n.addressFieldLabel,
-                    icon: FontAwesomeIcons.house,
-                    controller: _address,
-                    hint: 'e 27 Adarsh nagar',
-                  ),
-                  _LocationField(
-                    label: l10n.landmarkFieldLabel,
-                    icon: FontAwesomeIcons.locationDot,
-                    controller: _landmark,
-                    hint: l10n.nearbyLandmarkHint,
-                  ),
-                  _LocationField(
-                    label: l10n.cityFieldLabel,
-                    icon: FontAwesomeIcons.city,
-                    controller: _city,
-                    hint: 'Udaipur',
-                  ),
-                  _LocationField(
-                    label: l10n.stateFieldLabel,
-                    icon: FontAwesomeIcons.map,
-                    controller: _state,
-                    hint: 'Rajasthan',
-                  ),
-                  _LocationField(
-                    label: l10n.pinCodeFieldLabel,
-                    icon: FontAwesomeIcons.mapPin,
-                    controller: _pin,
-                    hint: '313001',
-                    keyboardType: TextInputType.number,
-                    isLast: true,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-
-            PrimaryButton(
-              label: _dirty ? l10n.saveChanges : l10n.saved,
-              onTap: _dirty ? _save : null,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Label + icon-prefixed input used by the LOCATION DETAILS card.
-class _LocationField extends StatelessWidget {
-  const _LocationField({
-    required this.label,
-    required this.icon,
-    required this.controller,
-    required this.hint,
-    this.keyboardType,
-    this.isLast = false,
-  });
-
-  final String label;
-  final FaIconData icon;
-  final TextEditingController controller;
-  final String hint;
-  final TextInputType? keyboardType;
-  final bool isLast;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: isLast ? 0 : 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: controller,
-            keyboardType: keyboardType,
-            style: const TextStyle(fontSize: 14, color: AppColors.ink),
-            decoration: InputDecoration(
-              hintText: hint,
-              hintStyle: const TextStyle(
-                color: Color(0xFFA3AFBD),
-                fontSize: 14,
-              ),
-              filled: true,
-              fillColor: const Color(0xFFF7F9FB),
-              contentPadding: const EdgeInsets.symmetric(vertical: 16),
-              prefixIcon: Padding(
-                padding: const EdgeInsets.only(left: 16, right: 12),
-                child: FaIcon(icon, size: 15, color: AppColors.muted),
-              ),
-              prefixIconConstraints: const BoxConstraints(
-                minWidth: 0,
-                minHeight: 0,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(
-                  color: AppColors.green,
-                  width: 1.4,
+                    const SizedBox(height: 10),
+                    Pill(label: l10n.verifiedAccountBadge, fontSize: 9),
+                  ],
                 ),
               ),
-            ),
+              const SizedBox(height: 20),
+
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.basicDetails,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    LabeledField(
+                      label: l10n.fullNameLabel,
+                      child: TextField(
+                        controller: _name,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: appInputDecoration(l10n.enterYourNameHint),
+                      ),
+                    ),
+                    LabeledField(
+                      label: l10n.mobileNumberFieldLabel,
+                      child: TextField(
+                        controller: _mobile,
+                        // Verified via OTP at login/onboarding — not something
+                        // this screen lets the customer silently change.
+                        readOnly: true,
+                        keyboardType: TextInputType.phone,
+                        decoration:
+                            appInputDecoration(
+                              l10n.enterMobileNumberHint,
+                            ).copyWith(
+                              fillColor: const Color(0xFFF1F4F7),
+                              filled: true,
+                              prefixIcon: const Padding(
+                                padding: EdgeInsets.only(left: 14, right: 8),
+                                child: Text(
+                                  '+91',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                              prefixIconConstraints: const BoxConstraints(
+                                minWidth: 0,
+                                minHeight: 0,
+                              ),
+                            ),
+                      ),
+                    ),
+                    LabeledField(
+                      label: l10n.emailAddressLabel,
+                      child: TextField(
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: appInputDecoration(l10n.emailHint),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 6),
+
+              PrimaryButton(
+                label: _isSaving
+                    ? l10n.saving
+                    : (_dirty ? l10n.saveChanges : l10n.saved),
+                onTap: (!_dirty || _isSaving) ? null : _save,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +9,7 @@ import '../l10n/app_localizations.dart';
 import '../models/order.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/rating_sheet.dart';
 import 'add_more_services_screen.dart';
 import 'edit_addons_screen.dart';
 
@@ -38,10 +41,66 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   /// failed load is actually diagnosable instead of just "couldn't load".
   String? _errorMessage;
 
+  /// Whether the "rate this order" prompt has already been shown for this
+  /// visit — it's offered once when the screen loads a completed, unreviewed
+  /// order, not again after every pull-to-refresh.
+  bool _hasPromptedForReview = false;
+
   @override
   void initState() {
     super.initState();
     _fetchOrderDetail();
+  }
+
+  /// Offers the rating sheet when this order is finished but hasn't been
+  /// reviewed yet, so a completed job doesn't quietly end without asking.
+  /// Needs the provider id (the review endpoint requires one), so it stays
+  /// silent when the order detail didn't come with a provider.
+  void _maybePromptForReview() {
+    if (_hasPromptedForReview) return;
+    final result = _result;
+    if (result == null) return;
+    final provider = result.provider;
+    if (!result.order.isCompleted || result.order.isReview || provider == null) {
+      return;
+    }
+    _hasPromptedForReview = true;
+    final order = result.order;
+    final l10n = AppLocalizations.of(context);
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          l10n.rateThisOrderTitle,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          l10n.rateThisOrderBody,
+          style: const TextStyle(fontSize: 13, color: AppColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.notNowLabel),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              showRatingSheet(
+                context,
+                orderId: order.id,
+                providerId: provider.id,
+                serviceName: order.displayService.isNotEmpty
+                    ? order.displayService
+                    : '#${order.orderNumber ?? order.id}',
+              );
+            },
+            child: Text(l10n.rateServiceButton),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _fetchOrderDetail() async {
@@ -63,6 +122,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             response.data['data'] as Map<String, dynamic>,
           ),
         );
+        // Deferred to post-frame: this builds a dialog off the freshly set
+        // state, which shouldn't happen mid-setState.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _maybePromptForReview();
+        });
       } else {
         final message = response.data is Map
             ? response.data['message'] as String?
@@ -206,17 +270,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             children: [
               MiniHeader(title: l10n.orderDetailTitle),
 
-              _OrderInfoCard(order: order),
-
-              _AddOnsCard(
-                title: l10n.orderAddonsLabel,
-                addOns: order.addOns,
-                onEdit: order.serviceId != null
+              _OrderInfoCard(
+                order: order,
+                onEditAddons: order.serviceId != null && !order.isFinished
                     ? () => _editAddons(order)
                     : null,
               ),
 
-              if (provider != null) _ProviderCard(provider: provider),
+              if (provider != null)
+                _ProviderCard(provider: provider, isCompleted: order.isCompleted),
+
+              if (result.beforeWorkPhotos.isNotEmpty ||
+                  result.afterWorkPhotos.isNotEmpty)
+                _WorkPhotosCard(
+                  beforePhotos: result.beforeWorkPhotos,
+                  afterPhotos: result.afterWorkPhotos,
+                ),
 
               if (result.subOrders.isNotEmpty) ...[
                 Padding(
@@ -233,7 +302,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 for (final subOrder in result.subOrders)
                   _SubOrderCard(
                     subOrder: subOrder,
-                    onEditAddons: subOrder.serviceId != null
+                    onEditAddons:
+                        subOrder.serviceId != null && !subOrder.isFinished
                         ? () => _editAddons(subOrder)
                         : null,
                   ),
@@ -242,16 +312,44 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               AppCard(
                 child: Column(
                   children: [
-                    if (result.subOrders.isNotEmpty)
-                      TotalRow(
-                        label: l10n.grandTotalLabel,
-                        value: result.displayGrandTotal,
-                      )
-                    else
-                      TotalRow(
-                        label: l10n.totalLabel,
-                        value: order.displayPrice,
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        l10n.priceSummaryTitle,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.muted,
+                        ),
                       ),
+                    ),
+                    const SizedBox(height: 6),
+                    DetailRow(
+                      label: order.displayService,
+                      value: order.displayPrice,
+                    ),
+                    for (final subOrder in result.subOrders)
+                      DetailRow(
+                        label: subOrder.displayService,
+                        value: subOrder.displayPrice,
+                      ),
+                    if (result.platformFeeTotal > 0)
+                      DetailRow(
+                        label: l10n.platformFeeLabel,
+                        value: result.displayPlatformFeeTotal,
+                      ),
+                    for (final line in result.combinedGstBreakdown)
+                      if (line.taxAmount > 0)
+                        DetailRow(
+                          label: line.taxName,
+                          value: line.displayAmount,
+                        ),
+                    TotalRow(
+                      label: result.subOrders.isNotEmpty
+                          ? l10n.grandTotalLabel
+                          : l10n.totalLabel,
+                      value: result.displayPayableTotal,
+                    ),
                   ],
                 ),
               ),
@@ -263,6 +361,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   onTap: _addMoreServices,
                 ),
               ],
+              if (order.isCompleted && result.provider != null) ...[
+                const SizedBox(height: 6),
+                order.isReview
+                    ? SecondaryButton(label: l10n.reviewDoneLabel, onTap: null)
+                    : SecondaryButton(
+                        label: l10n.rateServiceButton,
+                        onTap: () => showRatingSheet(
+                          context,
+                          orderId: order.id,
+                          providerId: result.provider!.id,
+                          serviceName: order.displayService.isNotEmpty
+                              ? order.displayService
+                              : '#${order.orderNumber ?? order.id}',
+                        ),
+                      ),
+              ],
             ],
           ),
         ),
@@ -271,10 +385,20 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 }
 
+/// Merges the primary order's own info (status, date/slot, price) and its
+/// add-ons into a single card — the same "one entity" layout
+/// [_SubOrderCard] already uses for each additional service, so the primary
+/// order reads consistently with the rest of the screen instead of being
+/// split across two separate cards.
 class _OrderInfoCard extends StatelessWidget {
-  const _OrderInfoCard({required this.order});
+  const _OrderInfoCard({required this.order, this.onEditAddons});
 
   final OrderDetailInfo order;
+
+  /// Opens the add-on editor for the primary order — `null` when its
+  /// `service_id` isn't known, or the order has already reached a terminal
+  /// state (completed/cancelled), in which case no "Edit" action is shown.
+  final VoidCallback? onEditAddons;
 
   @override
   Widget build(BuildContext context) {
@@ -320,10 +444,50 @@ class _OrderInfoCard extends StatelessWidget {
           if (order.bookingSlot != null)
             _InfoRow(label: l10n.bookingSlotLabel, value: order.bookingSlot!),
           _InfoRow(
-            label: l10n.serviceLabel,
+            label: l10n.servicePriceLabel,
+            value: order.displayServicePrice,
+          ),
+          _InfoRow(
+            label: l10n.orderTotalLabel,
             value: order.displayPrice,
             emphasise: true,
           ),
+          const SizedBox(height: 8),
+          const Divider(height: 1, color: Color(0xFFEEF2F5)),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                l10n.orderAddonsLabel,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.muted,
+                ),
+              ),
+              if (onEditAddons != null)
+                GestureDetector(
+                  onTap: onEditAddons,
+                  child: Text(
+                    l10n.editAddonsAction,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.blue,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (order.addOns.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            for (final addOn in order.addOns)
+              _AddOnLineRow(
+                addOn: addOn,
+                isLast: addOn == order.addOns.last,
+              ),
+          ],
         ],
       ),
     );
@@ -331,9 +495,15 @@ class _OrderInfoCard extends StatelessWidget {
 }
 
 class _ProviderCard extends StatelessWidget {
-  const _ProviderCard({required this.provider});
+  const _ProviderCard({required this.provider, this.isCompleted = false});
 
   final OrderDetailProvider provider;
+
+  /// Once the job is done there's no reason to keep contacting the
+  /// provider directly — the phone number is blurred and the "Call" action
+  /// disabled rather than removed outright, so it's still clear a number
+  /// was on file without it being usable/readable after completion.
+  final bool isCompleted;
 
   @override
   Widget build(BuildContext context) {
@@ -393,38 +563,153 @@ class _ProviderCard extends StatelessWidget {
           ),
           if (provider.phone != null && provider.phone!.isNotEmpty)
             GestureDetector(
-              onTap: () => launchPhoneDialer(context, provider.phone!),
+              onTap: isCompleted
+                  ? null
+                  : () => launchPhoneDialer(context, provider.phone!),
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 9,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE6F7EF),
+                  color: isCompleted
+                      ? const Color(0xFFEDF1F4)
+                      : const Color(0xFFE6F7EF),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Row(
                   children: [
-                    const FaIcon(
-                      FontAwesomeIcons.phone,
+                    FaIcon(
+                      isCompleted
+                          ? FontAwesomeIcons.lock
+                          : FontAwesomeIcons.phone,
                       size: 12,
-                      color: AppColors.greenDark,
+                      color: isCompleted
+                          ? AppColors.muted
+                          : AppColors.greenDark,
                     ),
                     const SizedBox(width: 5),
-                    Text(
-                      l10n.call,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.greenDark,
+                    if (isCompleted)
+                      ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: 4,
+                          sigmaY: 4,
+                        ),
+                        child: Text(
+                          l10n.call,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      )
+                    else
+                      Text(
+                        l10n.call,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.greenDark,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Before/after proof-of-work photos the provider uploaded, as two labeled
+/// horizontal strips — reuses the same thumbnail-strip-into-full-screen-
+/// viewer pattern as `BidDetailScreen`'s image gallery for visual
+/// consistency.
+class _WorkPhotosCard extends StatelessWidget {
+  const _WorkPhotosCard({required this.beforePhotos, required this.afterPhotos});
+
+  final List<WorkPhoto> beforePhotos;
+  final List<WorkPhoto> afterPhotos;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AppCard(
+      radius: 14,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.workPhotosTitle,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+          ),
+          if (beforePhotos.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _WorkPhotoStrip(label: l10n.beforeWorkLabel, photos: beforePhotos),
+          ],
+          if (afterPhotos.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _WorkPhotoStrip(label: l10n.afterWorkLabel, photos: afterPhotos),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkPhotoStrip extends StatelessWidget {
+  const _WorkPhotoStrip({required this.label, required this.photos});
+
+  final String label;
+  final List<WorkPhoto> photos;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: AppColors.muted,
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 110,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: photos.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (_, i) => GestureDetector(
+              onTap: () =>
+                  showImagePreview(context, imageUrl: photos[i].photoUrl),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: CachedNetworkImage(
+                  imageUrl: photos[i].photoUrl,
+                  width: 150,
+                  height: 110,
+                  fit: BoxFit.cover,
+                  errorWidget: (context, url, error) => Container(
+                    width: 150,
+                    height: 110,
+                    color: const Color(0xFFEDF1F5),
+                    child: const Icon(
+                      Icons.broken_image_outlined,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -471,7 +756,11 @@ class _SubOrderCard extends StatelessWidget {
               value: subOrder.bookingSlot!,
             ),
           _InfoRow(
-            label: l10n.serviceLabel,
+            label: l10n.servicePriceLabel,
+            value: subOrder.displayServicePrice,
+          ),
+          _InfoRow(
+            label: l10n.orderTotalLabel,
             value: subOrder.displayPrice,
             emphasise: true,
           ),
@@ -510,59 +799,6 @@ class _SubOrderCard extends StatelessWidget {
                 addOn: addOn,
                 isLast: addOn == subOrder.addOns.last,
               ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _AddOnsCard extends StatelessWidget {
-  const _AddOnsCard({required this.title, required this.addOns, this.onEdit});
-
-  final String title;
-  final List<OrderAddOnLine> addOns;
-
-  /// Opens the add-on editor for the primary order — `null` when its
-  /// `service_id` isn't known, in which case no "Edit" action is shown.
-  final VoidCallback? onEdit;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return AppCard(
-      radius: 14,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              if (onEdit != null)
-                GestureDetector(
-                  onTap: onEdit,
-                  child: Text(
-                    l10n.editAddonsAction,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.blue,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          if (addOns.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            for (final addOn in addOns)
-              _AddOnLineRow(addOn: addOn, isLast: addOn == addOns.last),
           ],
         ],
       ),

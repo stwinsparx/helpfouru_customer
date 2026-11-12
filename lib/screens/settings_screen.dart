@@ -14,7 +14,6 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _push = true;
-  bool _promos = false;
 
   @override
   Widget build(BuildContext context) {
@@ -58,17 +57,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     activeThumbColor: Colors.white,
                     activeTrackColor: AppColors.green,
                     onChanged: (v) => setState(() => _push = v),
-                  ),
-                ),
-                _SettingRow(
-                  icon: FontAwesomeIcons.bullhorn,
-                  title: l10n.promotionalOffersTitle,
-                  subtitle: l10n.promotionalOffersSubtitle,
-                  trailing: Switch(
-                    value: _promos,
-                    activeThumbColor: Colors.white,
-                    activeTrackColor: AppColors.green,
-                    onChanged: (v) => setState(() => _promos = v),
                   ),
                 ),
               ],

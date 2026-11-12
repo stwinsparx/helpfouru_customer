@@ -227,34 +227,10 @@ class _SavedAddressesScreenState extends State<SavedAddressesScreen> {
                     ),
 
                     if (addresses.isEmpty)
-                      Padding(
+                      EmptyStateCard(
+                        title: l10n.noSavedAddresses,
+                        subtitle: l10n.addAddressFasterBooking,
                         padding: const EdgeInsets.symmetric(vertical: 50),
-                        child: Column(
-                          children: [
-                            const FaIcon(
-                              FontAwesomeIcons.mapLocationDot,
-                              size: 34,
-                              color: Color(0xFFB6C2CF),
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              l10n.noSavedAddresses,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              l10n.addAddressFasterBooking,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
                       )
                     else
                       ...addresses.map((a) {

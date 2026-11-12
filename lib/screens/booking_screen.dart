@@ -7,6 +7,7 @@ import '../models/service_category.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/location_picker_sheet.dart';
+import '../widgets/policy_consent_sheet.dart';
 import 'add_extra_service_screen.dart';
 import 'payment_screen.dart';
 
@@ -55,6 +56,10 @@ class BookingScreen extends StatefulWidget {
 }
 
 class _BookingScreenState extends State<BookingScreen> {
+  /// The commission terms the customer agrees to before checkout, shown via
+  /// `GET /policy/:policyId`.
+  static const _checkoutPolicyId = 9;
+
   final _apiService = ApiService();
   bool _isLoading = true;
   ServiceDetail? _service;
@@ -125,11 +130,10 @@ class _BookingScreenState extends State<BookingScreen> {
   /// overwriting what the newer request will return. Clears the selected
   /// slot if its label isn't in the new list.
   ///
-  /// NOTE: `zone_id` is intentionally omitted — this app has no zone concept
-  /// yet (no field for it in `CurrentUser`/login, no zone-picker UI). Per
-  /// the endpoint's own contract this is fine: the backend falls back to
-  /// the `zone-id` request header, then the customer's saved zone, then
-  /// default slots. Pass it here once the app has a real zone id to offer.
+  /// Sends `zone_id` (from `AppState.zoneId`, resolved via
+  /// `GET /customer/zone` on app launch) when known; per the endpoint's own
+  /// contract, omitting it falls back to the `zone-id` request header, then
+  /// the customer's saved zone, then default slots.
   Future<void> _fetchBookingSlots() async {
     final state = AppStateScope.of(context);
     final bookingDate = state.bookingDateApiValue;
@@ -145,7 +149,10 @@ class _BookingScreenState extends State<BookingScreen> {
     try {
       final response = await _apiService.get(
         '/customer/slots',
-        queryParameters: {'booking_date': bookingDate},
+        queryParameters: {
+          'booking_date': bookingDate,
+          'zone_id': ?state.zoneId,
+        },
       );
       final isSuccess =
           response.data is Map && response.data['is_success'] == true;
@@ -364,6 +371,7 @@ class _BookingScreenState extends State<BookingScreen> {
           state.setBookingAmount(result.service.amount);
           state.bookingServiceId = result.service.id;
           state.bookingProviderId = result.service.providerId;
+          state.bookingProviderName = result.service.providerName;
         }
       }
     } catch (e) {
@@ -397,6 +405,20 @@ class _BookingScreenState extends State<BookingScreen> {
       ),
     );
     if (extra != null) state.addExtraService(extra);
+  }
+
+  /// Shows the commission policy for explicit agreement before handing off
+  /// to checkout — declining (or dismissing) keeps the customer here rather
+  /// than proceeding, so consent is always recorded before payment.
+  Future<void> _proceedToPayment() async {
+    final agreed = await showPolicyConsentSheet(
+      context,
+      policyId: _checkoutPolicyId,
+    );
+    if (!agreed || !mounted) return;
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const PaymentScreen()));
   }
 
   @override
@@ -903,10 +925,8 @@ class _BookingScreenState extends State<BookingScreen> {
             PrimaryButton(
               label: l10n.proceedToPayment(state.subtotal),
               onTap: (state.bookingDate == null || state.slot.isEmpty)
-                  ? null
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const PaymentScreen()),
-                    ),
+                  ? () => showAppToast(context, l10n.selectDateAndSlotToast)
+                  : _proceedToPayment,
             ),
           ],
         ),

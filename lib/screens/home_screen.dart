@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
@@ -6,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../models/app_state.dart';
 import '../models/current_user.dart';
 import '../models/home_data.dart';
+import '../models/order.dart';
 import '../models/service_category.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -13,7 +15,9 @@ import '../widgets/home_image_carousel.dart';
 import '../widgets/location_picker_sheet.dart';
 import '../widgets/service_selection_sheets.dart';
 import 'all_categories_screen.dart';
+import 'orders_screen.dart';
 import 'providers_screen.dart';
+import 'service_search_screen.dart';
 import 'shell.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -36,6 +40,12 @@ class _HomeScreenState extends State<HomeScreen> {
   List<PopularService> _popularServices = [];
   bool _isLoadingPopularServices = true;
 
+  /// How many of the customer's orders are currently `in_progress` — shown
+  /// as a badge on the "Track Order" quick action so an active job is
+  /// visible from Home without opening the orders tab. `0` hides the
+  /// badge (and is also the value while the fetch is still in flight).
+  int _inProgressOrderCount = 0;
+
   /// How many category tiles to show before collapsing the rest behind a
   /// "More Services" tile.
   static const _maxVisibleCategories = 7;
@@ -49,6 +59,104 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadCurrentUser();
     _loadCurrentAddress();
     _fetchSavedAddresses();
+    _fetchInProgressOrderCount();
+    // Deferred to post-frame rather than called directly here:
+    // _checkInstantAvailability reads AppStateScope.of(context) for
+    // zoneId, and that InheritedWidget lookup isn't safe to resolve from
+    // initState itself — the widget isn't fully attached to the element
+    // tree yet at this point (seen in practice: this screen can be the
+    // very first one built, e.g. when a notification tap cold-launches
+    // the app straight to Home, which is exactly when this lookup was
+    // failing).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkInstantAvailability();
+    });
+  }
+
+  /// Shows a one-time popup when no provider in any category is bookable
+  /// right now, so the customer isn't left guessing why Instant booking
+  /// turns up nothing. Checked only on app open (not on pull-to-refresh,
+  /// which would otherwise re-show it every refresh).
+  ///
+  /// There's no single "any provider available" endpoint — availability is
+  /// only known per category, from the same `GET /customer/services/:id/
+  /// providers` list the Providers screen itself uses (`ProviderListing.
+  /// isAvailableNow`). This previously checked `GET /customer/slots`
+  /// instead, but that's just the admin's generic per-zone time-slot grid
+  /// (e.g. "10:00 AM - 11:00 AM" labels) — unrelated to whether any actual
+  /// provider is online, so it could report "no instant providers" even
+  /// with a provider genuinely free right now.
+  ///
+  /// Waits for [_categories] (fetched in parallel in `initState`) since
+  /// there's nothing to check providers against until categories are in.
+  Future<void> _checkInstantAvailability() async {
+    try {
+      var waited = 0;
+      while (_isLoadingCategories && waited < 20) {
+        await Future.delayed(const Duration(milliseconds: 250));
+        if (!mounted) return;
+        waited++;
+      }
+      if (_categories.isEmpty) return;
+      final zoneId = mounted ? AppStateScope.of(context).zoneId : null;
+      final results = await Future.wait(
+        _categories.map(
+          (category) => _hasAvailableProvider(category.id, zoneId),
+        ),
+      );
+      if (!mounted) return;
+      final hasAvailableProvider = results.any((hasOne) => hasOne);
+      if (!hasAvailableProvider) _showNoInstantProvidersDialog();
+    } catch (e) {
+      debugPrint('Instant availability check error: $e');
+    }
+  }
+
+  /// Whether `categoryId`'s provider list has at least one entry bookable
+  /// right now. Errors (network, non-success, unexpected shape) count as
+  /// "no" for this category rather than aborting the whole dashboard check.
+  Future<bool> _hasAvailableProvider(int categoryId, int? zoneId) async {
+    try {
+      final response = await _apiService.get(
+        '/customer/services/$categoryId/providers',
+        queryParameters: {'zone_id': ?zoneId},
+      );
+      final isSuccess =
+          response.data is Map && response.data['is_success'] == true;
+      if (!isSuccess) return false;
+      final result = ProvidersResult.fromJson(
+        response.data['data'] as Map<String, dynamic>,
+      );
+      return result.providers.any((p) => p.isAvailableNow);
+    } catch (e) {
+      debugPrint('Instant availability check error (category $categoryId): $e');
+      return false;
+    }
+  }
+
+  void _showNoInstantProvidersDialog() {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          l10n.noInstantProvidersTitle,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          l10n.noInstantProvidersBody,
+          style: const TextStyle(fontSize: 13, color: AppColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(l10n.gotIt),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Reloads every dashboard data source in parallel — bound to the pull-to-
@@ -61,7 +169,30 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadCurrentUser(),
     _loadCurrentAddress(),
     _fetchSavedAddresses(),
+    _fetchInProgressOrderCount(),
   ]);
+
+  /// Counts the customer's `in_progress` orders for the "Track Order"
+  /// quick action's badge. Uses the same `GET /customer/orders` the orders
+  /// tab lists from — there's no count-only endpoint, and the orders tab
+  /// filters client-side too (see `OrderFilter.inProgress`), so counting
+  /// here keeps the badge and that filter's list in agreement.
+  Future<void> _fetchInProgressOrderCount() async {
+    try {
+      final response = await _apiService.get('/customer/orders');
+      if (response.statusCode == 200 && response.data['is_success'] == true) {
+        final page = OrdersPage.fromJson(
+          response.data['data'] as Map<String, dynamic>,
+        );
+        final count = page.orders
+            .where((o) => o.status == 'in_progress')
+            .length;
+        if (mounted) setState(() => _inProgressOrderCount = count);
+      }
+    } catch (e) {
+      debugPrint('In-progress order count API error: $e');
+    }
+  }
 
   Future<void> _loadCurrentUser() async {
     final user = await CurrentUser.load();
@@ -144,18 +275,57 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// Opens the providers list. The providers endpoint is scoped to a single
-  /// category, so generic "browse everything" entry points (hero button,
-  /// "view all", promo banner, the CTA card) default to the first fetched
+  /// Opens the providers list directly. The providers endpoint is scoped to
+  /// a single category, so generic "browse everything" entry points (hero
+  /// button, promo banner, the CTA card) default to the first fetched
   /// category. If categories haven't loaded yet (or none exist), this
   /// no-ops with a toast rather than opening a screen with no category to
   /// fetch against.
+  ///
+  /// Unlike [_openCategory], this skips the mandatory filter-sheet,
+  /// sub-category-sheet and order-type-sheet detours entirely — those all
+  /// belong to whichever specific category/sub-category the user picked,
+  /// which is meaningless for this generic "browse everything" entry point
+  /// since the category here was picked arbitrarily, not by the user. So
+  /// this lands straight on [ProvidersScreen] in
+  /// [ProvidersScreen.showAllUnfiltered] mode, which lists every provider
+  /// for that category — already scoped server-side to [ProvidersResult]'s
+  /// radius — sorted so providers available right now come first.
   void _openProviders(BuildContext context) {
     if (_categories.isEmpty) {
       showAppToast(context, AppLocalizations.of(context).noCategoriesFound);
       return;
     }
-    _openCategory(context, _categories.first);
+    final category = _categories.first;
+    AppStateScope.of(
+      context,
+    ).selectCategory(category.id, category.categoryName);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            ProvidersScreen(categoryId: category.id, showAllUnfiltered: true),
+      ),
+    );
+  }
+
+  /// Opens the category/sub-category search screen — searches entirely
+  /// client-side across whatever's already loaded here ([_categories] +
+  /// [_popularServices]), since there's no backend endpoint that returns a
+  /// full category+subcategory tree in one call. Picking a result runs the
+  /// exact same flow as tapping that same entry on the Explore Services
+  /// grid or Popular Services list.
+  void _openSearch(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ServiceSearchScreen(
+          categories: _categories,
+          popularServices: _popularServices,
+          onSelectCategory: (category) => _openCategory(context, category),
+          onSelectPopularService: (service) =>
+              _openPopularService(context, service),
+        ),
+      ),
+    );
   }
 
   /// Tapping a category runs a mandatory filter-selection step before
@@ -186,8 +356,19 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     ProvidersResult? result;
     try {
+      // Waits for any zone lookup already in flight (e.g. right after an
+      // address change on this screen's header — see
+      // `AppState.selectAddress`) so this preliminary filters-only fetch
+      // carries `zone_id` too, not just the one `ProvidersScreen` makes
+      // after it's pushed.
+      if (state.zoneId == null && state.zoneLoadFuture != null) {
+        await state.zoneLoadFuture;
+      }
+      debugPrint("zoneId: ${state.zoneId}");
+      if (!context.mounted) return;
       final response = await _apiService.get(
         '/customer/services/${category.id}/providers',
+        queryParameters: {'zone_id': state.zoneId},
       );
       if (response.statusCode == 200 && response.data['is_success'] == true) {
         result = ProvidersResult.fromJson(
@@ -251,12 +432,19 @@ class _HomeScreenState extends State<HomeScreen> {
     final l10n = AppLocalizations.of(context);
     final state = AppStateScope.of(context);
     final selectedAddress = state.selectedAddress;
-    // A saved address picked from the location sheet overrides the live
-    // GPS address; otherwise this falls back to the device location exactly
-    // as before (the Blinkit-style default).
+    // Picking a saved address re-resolves the zone for its own coordinates
+    // (see `AppState.selectAddress`), so once that lands this shows
+    // "zone:zoneName" the same as the live-GPS case does; until it resolves
+    // (or if it fails), falls back to the full address line so the header
+    // isn't blank. With no address selected, shows the zone from
+    // `GET /customer/zone` (resolved once on app launch — see
+    // `AppState.loadZone`), falling back to the reverse-geocoded device
+    // address while that's still resolving.
     final displayAddress = selectedAddress != null
-        ? selectedAddress.line.replaceAll('\n', ' ')
-        : _currentAddress;
+        ? (state.zoneName != null
+              ? 'zone:${state.zoneName}'
+              : selectedAddress.line.replaceAll('\n', ' '))
+        : (state.zoneName != null ? 'zone:${state.zoneName}' : _currentAddress);
     return Container(
       color: AppColors.homeBg,
       child: RefreshIndicator(
@@ -270,7 +458,7 @@ class _HomeScreenState extends State<HomeScreen> {
               address: displayAddress,
               sliders: _homeData?.homeSliders ?? const [],
               isLoadingSliders: _isLoading,
-              onTapSearch: () => _openProviders(context),
+              onTapSearch: () => _openSearch(context),
               onTapLocation: () => showLocationPickerSheet(context),
             ),
             const SizedBox(height: 20),
@@ -281,11 +469,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SectionHead(
-                    title: l10n.quickActions,
-                    actionLabel: l10n.viewAll,
-                    onAction: () => AppShell.goToTab(context, 1),
-                  ),
+                  SectionHead(title: l10n.quickActions),
                   Row(
                     children: [
                       _QuickAction(
@@ -296,7 +480,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       _QuickAction(
                         icon: FontAwesomeIcons.locationCrosshairs,
                         label: l10n.trackOrder,
-                        onTap: () => AppShell.goToTab(context, 1),
+                        badgeCount: _inProgressOrderCount,
+                        onTap: () => OrdersScreen.openWithFilter(
+                          context,
+                          OrderFilter.inProgress,
+                        ),
                       ),
                       _QuickAction(
                         icon: FontAwesomeIcons.gavel,
@@ -324,7 +512,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   SectionHead(
                     title: l10n.exploreServices,
                     actionLabel: l10n.viewAll,
-                    onAction: () => _openProviders(context),
+                    onAction: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => AllCategoriesScreen(
+                          categories: _categories,
+                          onCategoryTap: (cat) => _openCategory(context, cat),
+                        ),
+                      ),
+                    ),
                   ),
                   if (_isLoadingCategories)
                     const Padding(
@@ -332,16 +527,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Center(child: CircularProgressIndicator()),
                     )
                   else if (_categories.isEmpty)
-                    Padding(
+                    EmptyStateCard(
+                      title: l10n.noCategoriesFound,
                       padding: const EdgeInsets.symmetric(vertical: 24),
-                      child: Text(
-                        l10n.noCategoriesFound,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.muted,
-                        ),
-                      ),
                     )
                   else
                     Builder(
@@ -495,10 +683,14 @@ class _HomeScreenState extends State<HomeScreen> {
             // There is no "top rated near you" endpoint yet (no geo-matching
             // on the backend), so rather than ship fake provider names/data
             // this section is a simple CTA into the full providers list.
+            // Styled with the app's signature brand gradient (rather than a
+            // plain white card like the rest of Home) so it reads as its own
+            // distinct "browse everything" entry point, not just another
+            // list item.
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 17),
               child: Material(
-                color: Colors.white,
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(16),
                 child: InkWell(
                   onTap: () => _openProviders(context),
@@ -506,26 +698,33 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      border: Border.all(color: AppColors.line),
+                      gradient: AppGradients.brand,
                       borderRadius: BorderRadius.circular(16),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x332563EB),
+                          blurRadius: 16,
+                          offset: Offset(0, 8),
+                        ),
+                      ],
                     ),
                     child: Row(
                       children: [
                         Container(
-                          width: 43,
-                          height: 43,
+                          width: 46,
+                          height: 46,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: AppColors.iceBlue,
+                            color: Colors.white.withValues(alpha: 0.18),
                             borderRadius: BorderRadius.circular(13),
                           ),
                           child: const FaIcon(
                             FontAwesomeIcons.userGroup,
-                            size: 17,
-                            color: AppColors.blue,
+                            size: 19,
+                            color: Colors.white,
                           ),
                         ),
-                        const SizedBox(width: 11),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -533,27 +732,36 @@ class _HomeScreenState extends State<HomeScreen> {
                               Text(
                                 l10n.browseAllProviders,
                                 style: const TextStyle(
-                                  fontSize: 13,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w800,
-                                  color: AppColors.ink,
+                                  color: Colors.white,
                                 ),
                               ),
                               const SizedBox(height: 3),
                               Text(
                                 l10n.browseProvidersBody,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
-                                  color: AppColors.muted,
+                                  color: Colors.white.withValues(alpha: 0.85),
                                   height: 1.35,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const FaIcon(
-                          FontAwesomeIcons.chevronRight,
-                          size: 13,
-                          color: AppColors.muted,
+                        Container(
+                          width: 28,
+                          height: 28,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const FaIcon(
+                            FontAwesomeIcons.chevronRight,
+                            size: 12,
+                            color: Colors.white,
+                          ),
                         ),
                       ],
                     ),
@@ -772,18 +980,34 @@ class _Header extends StatelessWidget {
                       height: 38,
                       margin: const EdgeInsets.only(left: 8),
                       alignment: Alignment.center,
+                      clipBehavior: Clip.antiAlias,
                       decoration: const BoxDecoration(
                         color: Colors.white,
                         shape: BoxShape.circle,
                       ),
-                      child: Text(
-                        user?.initials ?? '?',
-                        style: const TextStyle(
-                          color: AppColors.greenDark,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12.5,
-                        ),
-                      ),
+                      child: user?.photoUrl != null
+                          ? CachedNetworkImage(
+                              imageUrl: user!.photoUrl!,
+                              width: 38,
+                              height: 38,
+                              fit: BoxFit.cover,
+                              errorWidget: (context, url, error) => Text(
+                                user!.initials,
+                                style: const TextStyle(
+                                  color: AppColors.greenDark,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            )
+                          : Text(
+                              user?.initials ?? '?',
+                              style: const TextStyle(
+                                color: AppColors.greenDark,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12.5,
+                              ),
+                            ),
                     ),
                   ),
                 ],
@@ -821,9 +1045,13 @@ class _Header extends StatelessWidget {
                         ),
                         const SizedBox(width: 9),
                         Expanded(
-                          child: Text(
-                            l10n.searchServicesHint,
-                            overflow: TextOverflow.ellipsis,
+                          child: AnimatedSearchHint(
+                            hints: [
+                              l10n.searchHintCategory,
+                              l10n.searchHintSubCategory,
+                              l10n.searchHintAcInstallation,
+                              l10n.searchHintCarpenter,
+                            ],
                             style: const TextStyle(
                               fontSize: 13,
                               color: Color(0xFF8391A3),
@@ -973,10 +1201,20 @@ class _HeroButton extends StatelessWidget {
 }
 
 class _QuickAction extends StatelessWidget {
-  const _QuickAction({required this.icon, required this.label, this.onTap});
+  const _QuickAction({
+    required this.icon,
+    required this.label,
+    this.onTap,
+    this.badgeCount = 0,
+  });
   final FaIconData icon;
   final String label;
   final VoidCallback? onTap;
+
+  /// Shown as a small count bubble on the icon's top-right; `0` renders no
+  /// badge at all. Counts above 9 display as "9+" so the bubble stays
+  /// circular at this tile's size.
+  final int badgeCount;
 
   @override
   Widget build(BuildContext context) {
@@ -1004,7 +1242,39 @@ class _QuickAction extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  FaIcon(icon, size: 16, color: AppColors.blueDark),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      FaIcon(icon, size: 16, color: AppColors.blueDark),
+                      if (badgeCount > 0)
+                        Positioned(
+                          top: -5,
+                          right: -9,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 1,
+                            ),
+                            constraints: const BoxConstraints(minWidth: 14),
+                            decoration: BoxDecoration(
+                              color: AppColors.danger,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.white),
+                            ),
+                            child: Text(
+                              badgeCount > 9 ? '9+' : '$badgeCount',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 8,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 5),
                   Text(
                     label,

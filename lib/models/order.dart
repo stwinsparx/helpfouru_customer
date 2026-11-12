@@ -20,11 +20,13 @@ class OrderSummary {
     required this.statusLabel,
     this.serviceCategoryName,
     this.serviceSubCategoryName,
+    this.orderImage,
     this.providerId,
     this.providerName,
     this.providerProfileImage,
     this.providerPhone,
     this.totalPrice,
+    this.grandTotal,
     this.bookingSlot,
     this.bookingDate,
     this.bookingType,
@@ -32,6 +34,7 @@ class OrderSummary {
     this.jobEndTime,
     this.assignedTime,
     this.creationDt,
+    this.isReview = false,
   });
 
   final int id;
@@ -40,11 +43,23 @@ class OrderSummary {
   final String statusLabel;
   final String? serviceCategoryName;
   final String? serviceSubCategoryName;
+
+  /// The order's category image, per `order_image` — the order card falls
+  /// back to the local category-name icon match (see `localCategoryIconFor`)
+  /// when it's `null`.
+  final String? orderImage;
   final int? providerId;
   final String? providerName;
   final String? providerProfileImage;
   final String? providerPhone;
   final String? totalPrice;
+
+  /// This order's all-inclusive total (service + add-ons + sub-orders +
+  /// platform fee + GST), per `grand_total` — shown instead of [totalPrice]
+  /// (service + this order's own add-ons only) so the list's price matches
+  /// what the customer actually paid, same as Order Detail's own
+  /// `OrderDetailResult.displayPayableTotal`.
+  final String? grandTotal;
   final String? bookingSlot;
   final DateTime? bookingDate;
   final String? bookingType;
@@ -52,6 +67,11 @@ class OrderSummary {
   final DateTime? jobEndTime;
   final DateTime? assignedTime;
   final DateTime? creationDt;
+
+  /// Whether the customer has already submitted a rating/review for this
+  /// order, per `is_review` — the "Rate Service" button on a completed
+  /// order switches to a disabled "Review Done" state when this is true.
+  final bool isReview;
 
   /// `service_category_name` plus ` / service_sub_category_name` when the
   /// sub-category is present.
@@ -62,7 +82,12 @@ class OrderSummary {
     return base;
   }
 
+  /// Prefers [grandTotal] (all-inclusive) over [totalPrice] (service +
+  /// this order's own add-ons only) — falls back only when the backend
+  /// didn't send a `grand_total` for this row.
   String get displayPrice {
+    final total = grandTotal;
+    if (total != null && total.isNotEmpty) return formatPrice(total);
     final price = totalPrice;
     if (price == null || price.isEmpty) return '—';
     return formatPrice(price);
@@ -82,11 +107,13 @@ class OrderSummary {
     statusLabel: json['status_label'] as String? ?? '',
     serviceCategoryName: json['service_category_name'] as String?,
     serviceSubCategoryName: json['service_sub_category_name'] as String?,
+    orderImage: json['order_image'] as String?,
     providerId: json['provider_id'] as int?,
     providerName: json['provider_name'] as String?,
     providerProfileImage: json['provider_profile_image'] as String?,
     providerPhone: json['provider_phone'] as String?,
     totalPrice: json['total_price']?.toString(),
+    grandTotal: json['grand_total']?.toString(),
     bookingSlot: json['booking_slot'] as String?,
     bookingDate: DateTime.tryParse(json['booking_date'] as String? ?? ''),
     bookingType: json['booking_type'] as String?,
@@ -94,6 +121,7 @@ class OrderSummary {
     jobEndTime: DateTime.tryParse(json['job_end_time'] as String? ?? ''),
     assignedTime: DateTime.tryParse(json['assigned_time'] as String? ?? ''),
     creationDt: DateTime.tryParse(json['creation_dt'] as String? ?? ''),
+    isReview: json['is_review'] == true || json['is_review'] == 1,
   );
 }
 
@@ -295,6 +323,24 @@ class OrderAddOnLine {
 /// `sub_orders` in `GET /customer/orders/:orderId` — every sub-order is a
 /// full order in its own right (own price, own status lifecycle, own
 /// add-ons), just linked back to its primary order.
+/// A single tax line within an order's `gst_breakdown` (e.g.
+/// `{"tax_name": "IGST", "tax_percent": 18, "tax_amount": 171}`) — mirrors
+/// the shape `PaymentScreen` already sends on `POST /customer/orders`, read
+/// back here for display on Order Detail.
+class OrderGstLine {
+  const OrderGstLine({required this.taxName, required this.taxAmount});
+
+  final String taxName;
+  final int taxAmount;
+
+  String get displayAmount => formatPrice(taxAmount.toString());
+
+  factory OrderGstLine.fromJson(Map<String, dynamic> json) => OrderGstLine(
+    taxName: json['tax_name']?.toString() ?? '',
+    taxAmount: (num.tryParse(json['tax_amount']?.toString() ?? '') ?? 0).round(),
+  );
+}
+
 class OrderDetailInfo {
   const OrderDetailInfo({
     required this.id,
@@ -302,6 +348,9 @@ class OrderDetailInfo {
     required this.status,
     required this.statusLabel,
     this.totalPrice,
+    this.platformFee,
+    this.gstAmount,
+    this.gstBreakdown = const [],
     this.settlementAmount,
     this.platformCommissionPrice,
     this.bookingSlot,
@@ -315,6 +364,7 @@ class OrderDetailInfo {
     this.assignedTime,
     this.creationDt,
     required this.addOns,
+    this.isReview = false,
   });
 
   final int id;
@@ -322,6 +372,22 @@ class OrderDetailInfo {
   final String status;
   final String statusLabel;
   final String? totalPrice;
+
+  /// This order's own platform fee, per `platform_fee` — charged once per
+  /// order/sub-order on top of [totalPrice] (which is service + this
+  /// order's own add-ons only, never the fee) — see
+  /// `OrderDetailResult.displayGrandTotal`/`platformFeeTotal`, which sums
+  /// this across the primary order and every sub-order for the Price
+  /// Summary breakdown.
+  final String? platformFee;
+
+  /// This order's own GST, per `gst_amount` — same "once per order/
+  /// sub-order" convention as [platformFee]. [gstBreakdown] carries the
+  /// same figure split by tax line (e.g. IGST, or SGST+CGST) for display;
+  /// `gst_amount` is kept too since it's what the backend already sums
+  /// those lines to, rather than re-summing [gstBreakdown] client-side.
+  final String? gstAmount;
+  final List<OrderGstLine> gstBreakdown;
   final String? settlementAmount;
   final String? platformCommissionPrice;
   final String? bookingSlot;
@@ -335,6 +401,11 @@ class OrderDetailInfo {
   final DateTime? assignedTime;
   final DateTime? creationDt;
   final List<OrderAddOnLine> addOns;
+
+  /// Whether the customer has already submitted a rating/review for this
+  /// order, per `is_review` — see [OrderSummary.isReview] for the same
+  /// field on the list endpoint.
+  final bool isReview;
 
   /// `service_category_name` plus ` / service_sub_category_name` when the
   /// sub-category is present.
@@ -351,6 +422,42 @@ class OrderDetailInfo {
     return formatPrice(price);
   }
 
+  /// Sum of every add-on's own `item_price` — the backend has no separate
+  /// "add-ons total" field, so this is derived client-side from [addOns].
+  int get addOnsTotal =>
+      addOns.fold(0, (sum, a) => sum + (num.tryParse(a.itemPrice) ?? 0).round());
+
+  /// The service's own price, excluding add-ons — [totalPrice] is the only
+  /// price the backend sends (already inclusive of this order's own
+  /// add-ons), so this is derived as `totalPrice - addOnsTotal` rather than
+  /// read directly, since no dedicated "base service price" field exists on
+  /// this endpoint. `null` if [totalPrice] itself is unavailable.
+  int? get servicePrice {
+    final total = num.tryParse(totalPrice ?? '');
+    if (total == null) return null;
+    return (total.round() - addOnsTotal).clamp(0, 1 << 62);
+  }
+
+  String get displayServicePrice {
+    final price = servicePrice;
+    if (price == null) return '—';
+    return formatPrice(price.toString());
+  }
+
+  /// This order's own platform fee as a plain int, or `0` when
+  /// [platformFee] is unset/unparseable — used by
+  /// `OrderDetailResult.platformFeeTotal` to sum across every
+  /// order/sub-order; treated as `0` rather than `null` there since an
+  /// order with no fee shouldn't block the rest of the breakdown from
+  /// adding up.
+  int get platformFeeAmount => (num.tryParse(platformFee ?? '') ?? 0).round();
+
+  /// This order's own GST as a plain int, or `0` when [gstAmount] is unset/
+  /// unparseable — same treatment as [platformFeeAmount], for the same
+  /// reason (an order with no tax line shouldn't block the rest of the
+  /// breakdown from adding up).
+  int get gstAmountValue => (num.tryParse(gstAmount ?? '') ?? 0).round();
+
   bool get isCompleted => status == 'completed';
   bool get isCancelled => status == 'cancelled';
   bool get isFinished => isCompleted || isCancelled;
@@ -362,6 +469,11 @@ class OrderDetailInfo {
         status: json['status'] as String? ?? '',
         statusLabel: json['status_label'] as String? ?? '',
         totalPrice: json['total_price']?.toString(),
+        platformFee: json['platform_fee']?.toString(),
+        gstAmount: json['gst_amount']?.toString(),
+        gstBreakdown: (json['gst_breakdown'] as List<dynamic>? ?? [])
+            .map((e) => OrderGstLine.fromJson(e as Map<String, dynamic>))
+            .toList(),
         settlementAmount: json['settlement_amount']?.toString(),
         platformCommissionPrice: json['platform_commission_price']?.toString(),
         bookingSlot: json['booking_slot'] as String?,
@@ -379,6 +491,7 @@ class OrderDetailInfo {
         addOns: (json['add_ons'] as List<dynamic>? ?? [])
             .map((e) => OrderAddOnLine.fromJson(e as Map<String, dynamic>))
             .toList(),
+        isReview: json['is_review'] == true || json['is_review'] == 1,
       );
 }
 
@@ -405,6 +518,32 @@ class OrderDetailProvider {
       );
 }
 
+/// A single before/after work proof photo, as returned by
+/// `GET /customer/orders/:orderId` under `before_work`/`after_work` — the
+/// provider's uploaded evidence of the job site before/after the service.
+class WorkPhoto {
+  const WorkPhoto({
+    required this.id,
+    required this.photoType,
+    required this.photoUrl,
+    this.createdAt,
+  });
+
+  final int id;
+
+  /// Raw backend value — `"before_work"` or `"after_work"`.
+  final String photoType;
+  final String photoUrl;
+  final DateTime? createdAt;
+
+  factory WorkPhoto.fromJson(Map<String, dynamic> json) => WorkPhoto(
+    id: _asInt(json['id']) ?? 0,
+    photoType: json['photo_type'] as String? ?? '',
+    photoUrl: json['photo_url'] as String? ?? '',
+    createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
+  );
+}
+
 /// Response payload of `GET /customer/orders/:orderId` — the primary
 /// order's own info + add-ons, plus every sub-order (each a full order with
 /// its own status/price/add-ons) added onto it after it was placed.
@@ -415,6 +554,8 @@ class OrderDetailResult {
     this.provider,
     required this.subOrders,
     this.grandTotal,
+    this.beforeWorkPhotos = const [],
+    this.afterWorkPhotos = const [],
   });
 
   final OrderDetailInfo order;
@@ -425,10 +566,73 @@ class OrderDetailResult {
   /// `order.totalPrice` when there are no sub-orders.
   final String? grandTotal;
 
+  /// Proof-of-work photos the provider uploaded, from
+  /// `photos.before_work`/`photos.after_work` — belong to the order as a
+  /// whole (not a specific sub-order), so they're read at this level
+  /// rather than on [OrderDetailInfo]. Empty until the provider has
+  /// uploaded any.
+  final List<WorkPhoto> beforeWorkPhotos;
+  final List<WorkPhoto> afterWorkPhotos;
+
   String get displayGrandTotal {
     final total = grandTotal;
     if (total == null || total.isEmpty) return order.displayPrice;
     return formatPrice(total);
+  }
+
+  /// Sum of the primary order's and every sub-order's own `platform_fee` —
+  /// each order/sub-order carries its own fee rather than there being one
+  /// fee for the whole booking, so this adds across all of them the same
+  /// way [grandTotal] already does for `total_price`.
+  int get platformFeeTotal =>
+      order.platformFeeAmount +
+      subOrders.fold(0, (sum, s) => sum + s.platformFeeAmount);
+
+  String get displayPlatformFeeTotal => formatPrice(platformFeeTotal.toString());
+
+  /// Sum of the primary order's and every sub-order's own `gst_amount` —
+  /// same "each order/sub-order carries its own" convention as
+  /// [platformFeeTotal].
+  int get gstTotal =>
+      order.gstAmountValue +
+      subOrders.fold(0, (sum, s) => sum + s.gstAmountValue);
+
+  String get displayGstTotal => formatPrice(gstTotal.toString());
+
+  /// Every tax line across the primary order and its sub-orders, combined
+  /// by [OrderGstLine.taxName] (e.g. the primary order's SGST and a
+  /// sub-order's SGST show as one "SGST" row) — what the Price Summary
+  /// lists instead of a single opaque "GST" figure.
+  List<OrderGstLine> get combinedGstBreakdown {
+    final totals = <String, int>{};
+    for (final line in [
+      ...order.gstBreakdown,
+      ...subOrders.expand((s) => s.gstBreakdown),
+    ]) {
+      totals[line.taxName] = (totals[line.taxName] ?? 0) + line.taxAmount;
+    }
+    return totals.entries
+        .map((e) => OrderGstLine(taxName: e.key, taxAmount: e.value))
+        .toList();
+  }
+
+  /// What the customer actually paid in total.
+  ///
+  /// Prefers the backend's own `grand_total` as-is: it already folds in
+  /// platform fee and GST (confirmed against a real response where
+  /// `grand_total` equalled `total_price` sum + `platform_fee` sum +
+  /// `gst_amount` sum exactly), so re-adding [platformFeeTotal]/[gstTotal]
+  /// on top of it would double-count them. Falls back to manually summing
+  /// those on top of the order totals only if `grand_total` is missing —
+  /// e.g. an older backend response shaped before it included them.
+  String get displayPayableTotal {
+    final grand = num.tryParse(grandTotal ?? '');
+    if (grand != null) return formatPrice(grand.round().toString());
+    final fallback = num.tryParse(order.totalPrice ?? '');
+    if (fallback == null) return '—';
+    return formatPrice(
+      (fallback.round() + platformFeeTotal + gstTotal).toString(),
+    );
   }
 
   /// "Add More Services" should only be offered while there's an assigned
@@ -449,6 +653,18 @@ class OrderDetailResult {
             .map((e) => OrderDetailInfo.fromJson(e as Map<String, dynamic>))
             .toList(),
         grandTotal: json['grand_total']?.toString(),
+        beforeWorkPhotos:
+            ((json['photos'] as Map<String, dynamic>?)?['before_work']
+                        as List<dynamic>? ??
+                    [])
+                .map((e) => WorkPhoto.fromJson(e as Map<String, dynamic>))
+                .toList(),
+        afterWorkPhotos:
+            ((json['photos'] as Map<String, dynamic>?)?['after_work']
+                        as List<dynamic>? ??
+                    [])
+                .map((e) => WorkPhoto.fromJson(e as Map<String, dynamic>))
+                .toList(),
       );
 }
 

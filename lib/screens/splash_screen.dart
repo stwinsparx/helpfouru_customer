@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../core/services/token_storage.dart';
+import '../models/app_state.dart';
 import '../theme/app_theme.dart';
 import 'login_screen.dart';
 import 'onboarding_screen.dart';
@@ -21,10 +24,21 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    _route();
+    // Deferred to a post-frame callback — `initState` hasn't finished
+    // mounting this element yet, and `AppStateScope.of` inside `_route`
+    // depends on the inherited widget, which Flutter forbids until the
+    // first build completes.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _route());
   }
 
   Future<void> _route() async {
+    // Fired in parallel, not awaited — resolving the zone can take as long
+    // as a fresh GPS fix does, and nothing on this screen should block on
+    // it. By the time Home (or any other zone-filtered screen) mounts and
+    // reads `AppState.zoneId`, it's very likely already resolved; if not,
+    // those screens just proceed with no zone filter until it notifies.
+    if (!mounted) return;
+    unawaited(AppStateScope.of(context).loadZone());
     final isLoggedIn = await TokenStorage.hasAuthData();
     final hasSeenOnboarding = await TokenStorage.hasSeenOnboarding();
     if (!mounted) return;

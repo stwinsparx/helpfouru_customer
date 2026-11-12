@@ -5,6 +5,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter/services.dart';
 import '../core/services/api_service.dart';
 import '../core/services/device_info_service.dart';
+import '../core/services/push_notification_service.dart';
 import '../core/services/token_storage.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
@@ -12,11 +13,37 @@ import '../widgets/common.dart';
 import 'save_profile_screen.dart';
 import 'shell.dart';
 
-class OtpScreen extends StatefulWidget {
-  const OtpScreen({super.key, required this.mobile, required this.countryCode});
+/// Which identifier the OTP was sent to/is being verified against — mirrors
+/// the backend's own `login_with` field (`'mobile'`/`'email'`) on
+/// `POST /auth/customer/login` and `POST /auth/verify-otp`.
+enum LoginIdentifierType {
+  mobile,
+  email;
 
-  final String mobile;
-  final String countryCode;
+  String get apiValue => switch (this) {
+    LoginIdentifierType.mobile => 'mobile',
+    LoginIdentifierType.email => 'email',
+  };
+}
+
+class OtpScreen extends StatefulWidget {
+  const OtpScreen({
+    super.key,
+    required this.identifier,
+    required this.type,
+    this.countryCode,
+  });
+
+  /// The phone number or email the OTP was sent to, exactly as submitted on
+  /// [LoginScreen] — sent back verbatim as `phone`/`email` on
+  /// `POST /auth/verify-otp` and `POST /auth/customer/login` (resend).
+  final String identifier;
+
+  final LoginIdentifierType type;
+
+  /// Only meaningful when [type] is [LoginIdentifierType.mobile] — shown
+  /// alongside [identifier] in the "OTP sent to" banner.
+  final String? countryCode;
 
   @override
   State<OtpScreen> createState() => _OtpScreenState();
@@ -85,9 +112,12 @@ class _OtpScreenState extends State<OtpScreen> {
     var isSuccess = false;
     String? errorMessage;
     try {
+      final identifierField = widget.type == LoginIdentifierType.email
+          ? 'email'
+          : 'phone';
       final response = await _apiService.post(
         '/auth/customer/login',
-        data: {'phone': widget.mobile, 'user_type_id': 2},
+        data: {identifierField: widget.identifier, 'user_type_id': 2},
       );
       isSuccess = response.data['is_success'] == true;
       if (!isSuccess) errorMessage = response.data['message'] as String?;
@@ -116,15 +146,19 @@ class _OtpScreenState extends State<OtpScreen> {
     try {
       final deviceName = await DeviceInfoService.deviceName();
       final coordinates = await DeviceInfoService.loginCoordinates();
+      final firebaseToken = await PushNotificationService.instance.getToken();
+      final identifierField = widget.type == LoginIdentifierType.email
+          ? 'email'
+          : 'phone';
       final response = await _apiService.post(
         '/auth/verify-otp',
         data: {
-          'phone': widget.mobile,
+          identifierField: widget.identifier,
           'otp': otp,
-          'firebase_token': '',
+          'firebase_token': firebaseToken ?? '',
           'device_name': deviceName ?? '',
           'login_coordinates': coordinates,
-          'login_with': 'mobile',
+          'login_with': widget.type.apiValue,
         },
       );
       if (response.statusCode == 200 && response.data['is_success'] == true) {
@@ -208,7 +242,9 @@ class _OtpScreenState extends State<OtpScreen> {
               ),
               const SizedBox(height: 18),
               Text(
-                l10n.verifyYourMobile,
+                widget.type == LoginIdentifierType.email
+                    ? l10n.verifyYourEmail
+                    : l10n.verifyYourMobile,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 24,
@@ -242,7 +278,9 @@ class _OtpScreenState extends State<OtpScreen> {
                         children: [
                           TextSpan(text: l10n.otpSentTo),
                           TextSpan(
-                            text: '${widget.countryCode} ${widget.mobile}',
+                            text: widget.type == LoginIdentifierType.email
+                                ? widget.identifier
+                                : '${widget.countryCode} ${widget.identifier}',
                             style: const TextStyle(fontWeight: FontWeight.w800),
                           ),
                         ],
@@ -264,7 +302,9 @@ class _OtpScreenState extends State<OtpScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    l10n.wrongNumberPrefix,
+                    widget.type == LoginIdentifierType.email
+                        ? l10n.wrongEmailPrefix
+                        : l10n.wrongNumberPrefix,
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.muted,
@@ -273,7 +313,9 @@ class _OtpScreenState extends State<OtpScreen> {
                   GestureDetector(
                     onTap: () => Navigator.of(context).pop(),
                     child: Text(
-                      l10n.changeMobileNumber,
+                      widget.type == LoginIdentifierType.email
+                          ? l10n.changeEmail
+                          : l10n.changeMobileNumber,
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,

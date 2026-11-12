@@ -3,12 +3,10 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
 import '../l10n/app_localizations.dart';
 import '../models/bid.dart';
-import '../models/current_user.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import 'bid_detail_screen.dart';
 import 'bidding_screen.dart';
-import 'shell.dart';
 
 /// Bid tab root — fetches and renders `GET /customer/bids`, with a "New
 /// Bid" entry point into [BiddingScreen].
@@ -23,19 +21,12 @@ class _MyBidsScreenState extends State<MyBidsScreen> {
   final _apiService = ApiService();
   bool _isLoading = true;
   List<BidSummary> _bids = const [];
-  CurrentUser? _currentUser;
   int _tab = 0;
 
   @override
   void initState() {
     super.initState();
     _fetchBids();
-    _loadCurrentUser();
-  }
-
-  Future<void> _loadCurrentUser() async {
-    final user = await CurrentUser.load();
-    if (mounted) setState(() => _currentUser = user);
   }
 
   Future<void> _fetchBids() async {
@@ -82,77 +73,34 @@ class _MyBidsScreenState extends State<MyBidsScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final visibleBids = _visibleBids;
-    return Container(
-      color: AppColors.screenBg,
-      child: SafeArea(
+    return Scaffold(
+      backgroundColor: AppColors.screenBg,
+      floatingActionButton: FloatingActionButton(
+        // Distinct from the shell's/Orders' own FAB tags — see the
+        // shell's heroTag doc for why this is required.
+        heroTag: 'my-bids-new-bid-fab',
+        backgroundColor: AppColors.green,
+        onPressed: _createBid,
+        child: const FaIcon(FontAwesomeIcons.plus, color: Colors.white),
+      ),
+      body: SafeArea(
         child: RefreshIndicator(
           color: AppColors.green,
           onRefresh: _fetchBids,
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
+              // Matches the Orders tab's header: a plain large title, no
+              // avatar/bell/action row.
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () => AppShell.goToTab(context, 4),
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        alignment: Alignment.center,
-                        decoration: const BoxDecoration(
-                          gradient: AppGradients.avatar,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          _currentUser?.initials ?? '?',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        l10n.myBidsTitle,
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.green,
-                        ),
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () => AppShell.goToTab(context, 3),
-                      child: const FaIcon(
-                        FontAwesomeIcons.bell,
-                        size: 20,
-                        color: AppColors.green,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    GestureDetector(
-                      onTap: _createBid,
-                      child: Container(
-                        width: 34,
-                        height: 34,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: AppColors.mint,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const FaIcon(
-                          FontAwesomeIcons.plus,
-                          size: 14,
-                          color: AppColors.greenDark,
-                        ),
-                      ),
-                    ),
-                  ],
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Text(
+                  l10n.myBidsTitle,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
                 ),
               ),
               Padding(
@@ -180,26 +128,16 @@ class _MyBidsScreenState extends State<MyBidsScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                // Extra bottom padding so the New Bid FAB doesn't cover the
+                // last bid card's action.
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 92),
                 child: _isLoading
                     ? const Padding(
                         padding: EdgeInsets.symmetric(vertical: 40),
                         child: Center(child: CircularProgressIndicator()),
                       )
                     : visibleBids.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 40),
-                        child: Center(
-                          child: Text(
-                            l10n.noBidsFound,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ),
-                      )
+                    ? EmptyStateCard(title: l10n.noBidsFound)
                     : Column(
                         children: visibleBids
                             .map(

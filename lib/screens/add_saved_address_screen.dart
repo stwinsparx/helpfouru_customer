@@ -17,9 +17,9 @@ import 'location_map_picker_screen.dart';
 /// The customer can type the address/landmark/pincode directly or pick a
 /// location on [LocationMapPickerScreen] first (search or drop a pin), which
 /// fills the address line and best-effort auto-selects the State/City
-/// dropdowns — `city_id`/`state_id` must be one of the backend's fixed ids,
-/// not free text, so the dropdowns are always the fields actually submitted;
-/// the map only pre-fills them.
+/// dropdowns — the backend's `city`/`state` fields must be one of its fixed
+/// ids, not free text, so the dropdowns are always the fields actually
+/// submitted; the map only pre-fills them.
 class AddSavedAddressScreen extends StatefulWidget {
   const AddSavedAddressScreen({super.key, this.existingAddress});
 
@@ -142,17 +142,22 @@ class _AddSavedAddressScreenState extends State<AddSavedAddressScreen> {
     final l10n = AppLocalizations.of(context);
     setState(() => _isSubmitting = true);
 
-    final body = {
-      'address': _addressController.text.trim(),
-      'landmark': _landmarkController.text.trim().isEmpty
+    // `id`/`isDefault` are irrelevant here (ignored by `toRequestJson`,
+    // which only sends the fields the create/update endpoints accept) — a
+    // `SavedAddress` is built just to reuse that single field-naming source
+    // of truth rather than duplicating it as a second body literal here.
+    final body = SavedAddress(
+      id: widget.existingAddress?.id ?? 0,
+      addressText: _addressController.text.trim(),
+      landmark: _landmarkController.text.trim().isEmpty
           ? null
           : _landmarkController.text.trim(),
-      'city_id': _selectedCityId,
-      'state_id': _selectedStateId,
-      'pincode': _pincodeController.text.trim(),
-      'coordinates': _coordinates,
-      'type_of_address': _typeOfAddress.toUpperCase(),
-    };
+      cityId: _selectedCityId,
+      stateId: _selectedStateId,
+      pincode: _pincodeController.text.trim(),
+      coordinates: _coordinates,
+      typeOfAddress: _typeOfAddress.toUpperCase(),
+    ).toRequestJson();
 
     var didSucceed = false;
     String? errorMessage;

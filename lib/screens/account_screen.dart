@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/token_storage.dart';
@@ -32,6 +33,16 @@ class _AccountScreenState extends State<AccountScreen> {
   Future<void> _loadCurrentUser() async {
     final user = await CurrentUser.load();
     if (mounted) setState(() => _user = user);
+  }
+
+  /// Reloads the cached profile on return — Personal Information can save
+  /// a new name/photo, and without this the header card here kept showing
+  /// whatever was already loaded when this screen first opened.
+  Future<void> _openPersonalInfo(BuildContext context) async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const PersonalInfoScreen()));
+    _loadCurrentUser();
   }
 
   void _confirmLogout(BuildContext context) {
@@ -107,18 +118,34 @@ class _AccountScreenState extends State<AccountScreen> {
                     width: 52,
                     height: 52,
                     alignment: Alignment.center,
+                    clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
                       gradient: AppGradients.avatar,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: Text(
-                      _user?.initials ?? '?',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
+                    child: _user?.photoUrl != null
+                        ? CachedNetworkImage(
+                            imageUrl: _user!.photoUrl!,
+                            width: 52,
+                            height: 52,
+                            fit: BoxFit.cover,
+                            errorWidget: (context, url, error) => Text(
+                              _user?.initials ?? '?',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          )
+                        : Text(
+                            _user?.initials ?? '?',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -147,11 +174,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const PersonalInfoScreen(),
-                      ),
-                    ),
+                    onPressed: () => _openPersonalInfo(context),
                     child: Text(
                       l10n.edit,
                       style: const TextStyle(
@@ -178,11 +201,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     icon: FontAwesomeIcons.user,
                     title: l10n.personalInformationTitle,
                     subtitle: l10n.personalInformationSubtitle,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const PersonalInfoScreen(),
-                      ),
-                    ),
+                    onTap: () => _openPersonalInfo(context),
                   ),
                   _AccountItem(
                     icon: FontAwesomeIcons.locationDot,

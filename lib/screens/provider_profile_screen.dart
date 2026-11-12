@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
 import '../l10n/app_localizations.dart';
@@ -299,6 +300,7 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
                   else
                     for (var i = 0; i < result.services.length; i++)
                       _ServiceRow(
+                        categoryName: result.services[i].serviceCategoryName,
                         label: result.services[i].displayLabel,
                         price: result.services[i].displayPrice ?? '—',
                         showDivider: i != result.services.length - 1,
@@ -357,12 +359,17 @@ class _Stat extends StatelessWidget {
 /// opens Review & Schedule for that specific service.
 class _ServiceRow extends StatelessWidget {
   const _ServiceRow({
+    this.categoryName,
     required this.label,
     required this.price,
     required this.showDivider,
     required this.onAddToCart,
   });
 
+  /// Looked up against the same local category-icon set Home's Explore
+  /// Services grid and the orders list use, so a service's category reads
+  /// consistently across the app instead of as a bare text label here.
+  final String? categoryName;
   final String label;
   final String price;
   final bool showDivider;
@@ -380,6 +387,24 @@ class _ServiceRow extends StatelessWidget {
       ),
       child: Row(
         children: [
+          Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.mint,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: SizedBox(
+              width: 16,
+              height: 16,
+              child: SvgPicture.asset(
+                localCategoryIconFor(categoryName ?? ''),
+                fit: BoxFit.contain,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               label,

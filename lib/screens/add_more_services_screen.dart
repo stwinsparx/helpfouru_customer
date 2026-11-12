@@ -7,6 +7,7 @@ import '../models/order.dart';
 import '../models/service_category.dart' show ServiceAddOn, ServiceDetailResult;
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/policy_consent_sheet.dart';
 
 /// "Add More Services" — fetches
 /// `GET /customer/orders/:orderId/available-services` (already scoped to
@@ -66,6 +67,11 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
   bool _isLoadingAddOns = false;
   List<ServiceAddOn> _addOns = const [];
   final Set<int> _selectedAddOnIds = {};
+
+  /// Same checkout policy `BookingScreen` shows before a brand-new order's
+  /// payment — shown here too since confirming a new sub-order on an
+  /// existing order can also trigger a Razorpay charge via [InlineCheckout].
+  static const _checkoutPolicyId = 9;
 
   @override
   void initState() {
@@ -130,6 +136,7 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
   }
 
   void _toggleAddOn(int addOnId) {
+    if (_isSubmitting) return;
     setState(() {
       if (!_selectedAddOnIds.remove(addOnId)) _selectedAddOnIds.add(addOnId);
     });
@@ -160,11 +167,21 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
     }
   }
 
+  /// Mirrors `BookingScreen._proceedToPayment`: shows the commission policy
+  /// for explicit agreement before creating the sub-order — declining (or
+  /// dismissing) keeps the customer here rather than proceeding, so consent
+  /// is always recorded before whatever payment this change may require.
   Future<void> _confirm() async {
-    final l10n = AppLocalizations.of(context);
     final serviceId = _selectedServiceId;
     if (serviceId == null) return;
 
+    final agreed = await showPolicyConsentSheet(
+      context,
+      policyId: _checkoutPolicyId,
+    );
+    if (!agreed || !mounted) return;
+
+    final l10n = AppLocalizations.of(context);
     setState(() => _isSubmitting = true);
     var isSuccess = false;
     Map<String, dynamic>? data;

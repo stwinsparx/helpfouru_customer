@@ -6,19 +6,33 @@ import 'token_storage.dart';
 class ApiService {
   final Dio _dio;
 
-  ApiService()
-    : _dio = Dio(
-        BaseOptions(
-          baseUrl: 'https://api.helpfouru.com/api',
-          connectTimeout: const Duration(seconds: 15),
-          receiveTimeout: const Duration(seconds: 15),
-          headers: {
-            'Accept': 'application/json',
-            'Content-Type': 'application/json',
-          },
-        ),
-      ) {
-    _dio.interceptors.add(
+  /// Every screen does `final _apiService = ApiService();` as its own field
+  /// — if each of those built its own `Dio` (and so its own `HttpClient`/
+  /// connection pool), none of them would ever reuse a keep-alive TLS
+  /// connection with another, and a screen that fires several requests in
+  /// parallel (e.g. Home's instant-availability check, one request per
+  /// category) would pay a fresh ~0.3-0.5s TLS handshake on *every one* of
+  /// them simultaneously instead of reusing a pooled connection. Sharing one
+  /// underlying `Dio`/`HttpClient` here (while still letting every call site
+  /// construct its own throwaway `ApiService()`) fixes that without having
+  /// to change any of those 30-odd call sites.
+  static final Dio _sharedDio = _buildDio();
+
+  ApiService() : _dio = _sharedDio;
+
+  static Dio _buildDio() {
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: 'https://api.helpfouru.com/api',
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 15),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+      ),
+    );
+    dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
           // Only attach the stored token when the caller hasn't already set
@@ -34,6 +48,7 @@ class ApiService {
         },
       ),
     );
+    return dio;
   }
 
   Future<Response> get(
@@ -119,16 +134,29 @@ class ApiService {
   /// its own to draw the contract from otherwise) and returns the hosted
   /// path from `data.filePath`. `is_success` has been observed as both
   /// `true` and `1` across endpoints, so both are accepted defensively.
-  Future<String> uploadFile(String folder, String filePath) async {
+  Future<String> uploadFile(String folder, String filePath) =>
+      uploadFileTo('/upload/public/assets/$folder', filePath, fileKey: 'file');
+
+  /// Like [uploadFile], but against an arbitrary [endpoint] and multipart
+  /// field name ([fileKey]) instead of the `/upload/public/assets/:folder`
+  /// + `file` convention every other caller uses — e.g. the profile-photo
+  /// upload hits the bare `/upload/public` endpoint with field name
+  /// `image`, matching the provider app's own call for the same case
+  /// rather than this app's usual folder-scoped route.
+  Future<String> uploadFileTo(
+    String endpoint,
+    String filePath, {
+    required String fileKey,
+  }) async {
     final fileName = filePath.split('/').last;
     final formData = FormData.fromMap({
-      'file': await MultipartFile.fromFile(filePath, filename: fileName),
+      fileKey: await MultipartFile.fromFile(filePath, filename: fileName),
     });
     // Photo/document uploads can easily take longer than the default 15s
     // timeout on a slow mobile connection — give them much more headroom
     // than a typical JSON request.
     final response = await post(
-      '/upload/public/assets/$folder',
+      endpoint,
       data: formData,
       options: Options(
         contentType: 'multipart/form-data',
