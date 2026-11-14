@@ -12,6 +12,7 @@ import '../widgets/common.dart';
 import '../widgets/rating_sheet.dart';
 import 'add_more_services_screen.dart';
 import 'edit_addons_screen.dart';
+import 'tracking_screen.dart';
 
 /// Fetches and renders `GET /customer/orders/:orderId` — the primary
 /// order's full info and add-ons, plus every sub-order (additional services
@@ -61,7 +62,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final result = _result;
     if (result == null) return;
     final provider = result.provider;
-    if (!result.order.isCompleted || result.order.isReview || provider == null) {
+    if (!result.order.isCompleted ||
+        result.order.isReview ||
+        provider == null) {
       return;
     }
     _hasPromptedForReview = true;
@@ -268,7 +271,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
-              MiniHeader(title: l10n.orderDetailTitle),
+              Row(
+                children: [
+                  Expanded(child: MiniHeader(title: l10n.orderDetailTitle)),
+                  if (!order.isFinished)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _TrackOrderButton(
+                        onTap: () => showOrderTrackingSheet(context, order.id),
+                      ),
+                    ),
+                ],
+              ),
 
               _OrderInfoCard(
                 order: order,
@@ -278,7 +292,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ),
 
               if (provider != null)
-                _ProviderCard(provider: provider, isCompleted: order.isCompleted),
+                _ProviderCard(
+                  provider: provider,
+                  isCompleted: order.isCompleted,
+                ),
 
               if (result.beforeWorkPhotos.isNotEmpty ||
                   result.afterWorkPhotos.isNotEmpty)
@@ -385,6 +402,50 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 }
 
+/// Small pill button next to the header that opens live order tracking as a
+/// bottom sheet (see [showOrderTrackingSheet]) — kept out of [MiniHeader]
+/// itself since the "Track" action only applies to this one screen.
+class _TrackOrderButton extends StatelessWidget {
+  const _TrackOrderButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Material(
+      color: AppColors.mint,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const FaIcon(
+                FontAwesomeIcons.locationArrow,
+                size: 11,
+                color: AppColors.greenDark,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                l10n.trackOrderTitle,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.greenDark,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Merges the primary order's own info (status, date/slot, price) and its
 /// add-ons into a single card — the same "one entity" layout
 /// [_SubOrderCard] already uses for each additional service, so the primary
@@ -483,10 +544,7 @@ class _OrderInfoCard extends StatelessWidget {
           if (order.addOns.isNotEmpty) ...[
             const SizedBox(height: 4),
             for (final addOn in order.addOns)
-              _AddOnLineRow(
-                addOn: addOn,
-                isLast: addOn == order.addOns.last,
-              ),
+              _AddOnLineRow(addOn: addOn, isLast: addOn == order.addOns.last),
           ],
         ],
       ),
@@ -591,10 +649,7 @@ class _ProviderCard extends StatelessWidget {
                     const SizedBox(width: 5),
                     if (isCompleted)
                       ImageFiltered(
-                        imageFilter: ImageFilter.blur(
-                          sigmaX: 4,
-                          sigmaY: 4,
-                        ),
+                        imageFilter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
                         child: Text(
                           l10n.call,
                           style: const TextStyle(
@@ -628,7 +683,10 @@ class _ProviderCard extends StatelessWidget {
 /// viewer pattern as `BidDetailScreen`'s image gallery for visual
 /// consistency.
 class _WorkPhotosCard extends StatelessWidget {
-  const _WorkPhotosCard({required this.beforePhotos, required this.afterPhotos});
+  const _WorkPhotosCard({
+    required this.beforePhotos,
+    required this.afterPhotos,
+  });
 
   final List<WorkPhoto> beforePhotos;
   final List<WorkPhoto> afterPhotos;

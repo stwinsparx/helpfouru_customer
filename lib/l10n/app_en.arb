@@ -1342,9 +1342,6 @@
   "@changeLabel": { "description": "Generic action to open a picker and change the current selection" },
   "couldNotOpenDialerToast": "Couldn't open the dialer.",
   "@couldNotOpenDialerToast": { "description": "Toast shown when tapping Call fails to launch the device dialer" },
-
-  "trackStatus": "Track Status",
-  "@trackStatus": { "description": "Order card action to open order tracking" },
   "rateServiceButton": "Rate Service",
   "@rateServiceButton": { "description": "Order card / order detail action to open the rating sheet for a completed order" },
   "reviewDoneLabel": "Review Done",

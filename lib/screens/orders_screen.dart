@@ -11,7 +11,6 @@ import '../widgets/order_date_filter_sheet.dart';
 import '../widgets/rating_sheet.dart';
 import 'order_detail_screen.dart';
 import 'shell.dart';
-import 'tracking_screen.dart';
 
 /// The order-list filter chips, in display order — the index of each is
 /// what `OrdersScreen` tracks as its selected tab.
@@ -158,12 +157,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
     });
   }
 
-  void _trackOrder(int orderId) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => TrackingScreen(orderId: orderId)));
-  }
-
   void _openOrderDetail(int orderId) {
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: orderId)),
@@ -274,7 +267,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 ...orders.map(
                   (order) => _OrderCard(
                     order: order,
-                    onTrack: () => _trackOrder(order.id),
                     onTap: () => _openOrderDetail(order.id),
                     onRate: order.providerId == null
                         ? null
@@ -292,13 +284,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
 class _OrderCard extends StatelessWidget {
   const _OrderCard({
     required this.order,
-    required this.onTrack,
     required this.onTap,
     required this.onRate,
   });
 
   final OrderSummary order;
-  final VoidCallback onTrack;
 
   /// Opens the order detail screen — tapping anywhere on the card except
   /// the "Track Status"/"Rate Service" action, which has its own distinct
@@ -481,6 +471,15 @@ class _OrderCard extends StatelessWidget {
                             ),
                           ),
                         ],
+                        const SizedBox(height: 2),
+                        Text(
+                          '#${order.orderNumber.isNotEmpty ? order.orderNumber : order.id}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.muted,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -588,24 +587,7 @@ class _OrderCard extends StatelessWidget {
                   ],
                 )
               else
-                Row(
-                  children: [
-                    Expanded(
-                      child: SecondaryButton(
-                        label: l10n.viewDetails,
-                        onTap: onTap,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: PrimaryButton(
-                        label: l10n.trackStatus,
-                        onTap: onTrack,
-                      ),
-                    ),
-                  ],
-                ),
+                PrimaryButton(label: l10n.viewDetails, onTap: onTap),
             ],
           ),
         ),

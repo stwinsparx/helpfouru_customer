@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bottom_nav.dart';
 import 'emergency_contacts_screen.dart';
@@ -83,22 +82,35 @@ class _AppShellState extends State<AppShell> {
         // Only shown on the Home tab — the other tabs have their own
         // primary actions and don't need a floating emergency shortcut.
         floatingActionButton: _index == 0
-            ? FloatingActionButton(
-                // Orders/My Bids each have their own FAB too, kept mounted
-                // alongside this one in the shell's IndexedStack — without
-                // distinct tags they all share Flutter's default Hero tag,
-                // which throws "multiple heroes share the same tag" on any
-                // route transition while more than one is in the tree.
-                heroTag: 'shell-emergency-fab',
-                backgroundColor: AppColors.danger,
-                onPressed: () => Navigator.of(context).push(
+            ? GestureDetector(
+                onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => const EmergencyContactsScreen(),
                   ),
                 ),
-                child: const FaIcon(
-                  FontAwesomeIcons.phoneVolume,
-                  color: Colors.white,
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: const BoxDecoration(
+                    color: AppColors.danger,
+                    shape: BoxShape.circle,
+                    border: Border.fromBorderSide(
+                      BorderSide(color: Colors.white, width: 3),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Color(0x33000000),
+                        blurRadius: 10,
+                        offset: Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.all(12),
+                  child: Image.asset(
+                    'assets/icons/categories/siren.png',
+                    fit: BoxFit.contain,
+                  ),
                 ),
               )
             : null,
