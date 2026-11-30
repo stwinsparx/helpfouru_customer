@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../core/services/api_service.dart';
 import '../core/services/zone_service.dart';
 import '../l10n/app_localizations.dart';
 import 'service_category.dart';
@@ -224,6 +225,100 @@ class GstRate {
   /// ₹90 — rounded the same way [AppState.gstTotal] rounds the combined
   /// figure, so individual slab rows sum to that total.
   int amountFor(int subtotal) => (subtotal * taxPercent / 100).round();
+}
+
+/// A `GET /customer/platform-fee` result for some [subtotal] amount that
+/// isn't the main booking flow's own — e.g. the extra amount due when
+/// editing an existing order's add-ons, or adding a sub-order, neither of
+/// which go through [AppState]'s own [AppState.platformFee]/[AppState.gstRates]
+/// fields (those are scoped to a brand-new order's checkout). Bundles the
+/// same GST breakdown + total `PaymentScreen` computes from those fields, so
+/// any screen charging an existing order for more money can show (and send)
+/// the exact same shape without duplicating the arithmetic.
+///
+/// The platform fee itself is **not** charged again here — it was already
+/// paid once on the order's original checkout, so only GST on the new
+/// amount is added on top of [subtotal]. [platformFee] is kept only for
+/// reference (e.g. [zoneId] comes from the same response) and isn't folded
+/// into [payable].
+class PlatformFeeQuote {
+  const PlatformFeeQuote({
+    required this.subtotal,
+    required this.platformFee,
+    required this.zoneId,
+    required this.gstRates,
+  });
+
+  final int subtotal;
+  final int platformFee;
+  final int? zoneId;
+  final List<GstRate> gstRates;
+
+  /// Same IGST-takes-priority-over-SGST+CGST rule as
+  /// [AppState.applicableGstRates].
+  List<GstRate> get applicableGstRates {
+    final igst = gstRates.where(
+      (g) => g.taxName.trim().toUpperCase() == 'IGST',
+    );
+    if (igst.isNotEmpty) return igst.toList();
+    return gstRates;
+  }
+
+  num get gstPercent =>
+      applicableGstRates.fold(0, (sum, g) => sum + g.taxPercent);
+
+  int get gstTotal => (subtotal * gstPercent / 100).round();
+
+  /// [subtotal] plus GST only — no platform fee, see class doc.
+  int get payable => subtotal + gstTotal;
+
+  /// `GET /customer/platform-fee` for [subtotal], always as
+  /// [BookingType.regular] (none of this quote's callers are a fresh
+  /// Instant-vs-Schedule booking) — `null` on any failure, same
+  /// swallow-and-let-the-caller-show-an-error convention `PaymentScreen`
+  /// uses for its own fetch.
+  static Future<PlatformFeeQuote?> fetch({
+    required ApiService apiService,
+    required int subtotal,
+    int? zoneId,
+  }) async {
+    try {
+      final response = await apiService.get(
+        '/customer/platform-fee',
+        queryParameters: {
+          'booking_type': BookingType.regular.apiValue,
+          'zone_id': ?zoneId,
+        },
+      );
+      final isSuccess =
+          response.data is Map && response.data['is_success'] == true;
+      if (!isSuccess) return null;
+      final data = response.data['data'] as Map<String, dynamic>?;
+      final fee = _asPlatformFeeInt(data?['platform_fee']);
+      if (fee == null) return null;
+      final gst = (data?['gst'] as List<dynamic>? ?? [])
+          .map((e) => GstRate.fromJson(e as Map<String, dynamic>))
+          .toList();
+      return PlatformFeeQuote(
+        subtotal: subtotal,
+        platformFee: fee,
+        zoneId: _asPlatformFeeInt(data?['zone_id']),
+        gstRates: gst,
+      );
+    } catch (e) {
+      debugPrint('Platform fee API error: $e');
+      return null;
+    }
+  }
+}
+
+/// Mirrors `payment_screen.dart`'s own local `_asInt` — parses a JSON value
+/// that's supposed to be an int but may have been sent as a numeric string.
+int? _asPlatformFeeInt(dynamic value) {
+  if (value == null) return null;
+  if (value is int) return value;
+  if (value is num) return value.round();
+  return num.tryParse(value.toString())?.round();
 }
 
 /// Mirrors the `state` object in the web prototype's app.js.

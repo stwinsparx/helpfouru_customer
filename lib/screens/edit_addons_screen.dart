@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/services/api_service.dart';
 import '../core/services/inline_checkout.dart';
 import '../l10n/app_localizations.dart';
+import '../models/app_state.dart';
 import '../models/service_category.dart' show ServiceAddOn, ServiceDetailResult;
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -71,6 +72,13 @@ class _EditAddonsScreenState extends State<EditAddonsScreen> {
   late final Set<int> _selectedAddOnIds = {...widget.initialAddOnIds};
   bool _isSaving = false;
 
+  /// The platform fee + GST for [_extraAmountDue], refetched every time that
+  /// changes (a toggled add-on changes the amount the fee/GST are
+  /// calculated on) — `null` while loading or before any add-on is newly
+  /// selected, since there's nothing payable to quote a fee for yet.
+  PlatformFeeQuote? _feeQuote;
+  bool _isLoadingFeeQuote = false;
+
   /// Same checkout policy `BookingScreen` shows before a brand-new order's
   /// payment — shown here too since changing add-ons on an existing order
   /// can also trigger a Razorpay charge (for whatever's newly added) via
@@ -100,6 +108,17 @@ class _EditAddonsScreenState extends State<EditAddonsScreen> {
             !widget.initialAddOnIds.contains(a.id),
       )
       .fold<int>(0, (sum, a) => sum + a.price);
+
+  /// [_extraAmountDue] plus platform fee and GST on it, once [_feeQuote] has
+  /// resolved for the current amount — what checkout actually charges via
+  /// Razorpay, mirroring `AppState.payable` for a brand-new order.
+  int get _payableAmount {
+    final quote = _feeQuote;
+    if (quote == null || quote.subtotal != _extraAmountDue) {
+      return _extraAmountDue;
+    }
+    return quote.payable;
+  }
 
   Future<void> _fetchAddOns() async {
     setState(() {
@@ -134,6 +153,30 @@ class _EditAddonsScreenState extends State<EditAddonsScreen> {
     setState(() {
       if (!_selectedAddOnIds.remove(addOnId)) _selectedAddOnIds.add(addOnId);
     });
+    _fetchFeeQuote();
+  }
+
+  /// Refetches the platform fee + GST for the current [_extraAmountDue] —
+  /// called every time a toggle changes that amount. A toggle back down to
+  /// ₹0 (every newly-added add-on deselected again) clears the quote rather
+  /// than fetching for a ₹0 amount, since there's nothing payable to show a
+  /// fee against.
+  Future<void> _fetchFeeQuote() async {
+    final amount = _extraAmountDue;
+    if (amount <= 0) {
+      setState(() => _feeQuote = null);
+      return;
+    }
+    setState(() => _isLoadingFeeQuote = true);
+    final quote = await PlatformFeeQuote.fetch(
+      apiService: _apiService,
+      subtotal: amount,
+    );
+    if (!mounted) return;
+    setState(() {
+      _feeQuote = quote;
+      _isLoadingFeeQuote = false;
+    });
   }
 
   /// Mirrors `BookingScreen._proceedToPayment`: shows the commission policy
@@ -152,10 +195,31 @@ class _EditAddonsScreenState extends State<EditAddonsScreen> {
     var isSuccess = false;
     Map<String, dynamic>? data;
     String? errorMessage;
+    final quote = _feeQuote;
+    final hasMatchingQuote = quote != null && quote.subtotal == _extraAmountDue;
     try {
       final response = await _apiService.put(
         '/customer/orders/${widget.orderId}/add-ons',
-        data: {'addon_ids': _selectedAddOnIds.toList()},
+        data: {
+          'addon_ids': _selectedAddOnIds.toList(),
+          if (hasMatchingQuote) ...{
+            'gst_percent': ?(quote.gstRates.isNotEmpty
+                ? quote.gstPercent
+                : null),
+            'gst_amount': ?(quote.gstRates.isNotEmpty ? quote.gstTotal : null),
+            'gst_breakdown': quote.applicableGstRates
+                .map(
+                  (rate) => {
+                    'tax_name': rate.taxName,
+                    'tax_percent': rate.taxPercent,
+                    'tax_amount': rate.amountFor(quote.subtotal),
+                  },
+                )
+                .toList(),
+            'zone_id': ?quote.zoneId,
+            'payable_amount': quote.payable,
+          },
+        },
       );
       isSuccess = response.data['is_success'] == true;
       if (isSuccess) {
@@ -187,7 +251,7 @@ class _EditAddonsScreenState extends State<EditAddonsScreen> {
       await _checkout.pay(
         context: context,
         data: data,
-        payableAmount: _extraAmountDue,
+        payableAmount: _payableAmount,
         onDone: () {
           if (!mounted) return;
           setState(() => _isSaving = false);
@@ -263,9 +327,33 @@ class _EditAddonsScreenState extends State<EditAddonsScreen> {
                         ),
                         if (_extraAmountDue > 0)
                           AppCard(
-                            child: TotalRow(
-                              label: l10n.extraAmountDueLabel,
-                              value: '₹$_extraAmountDue',
+                            child: Column(
+                              children: [
+                                DetailRow(
+                                  label: l10n.extraAmountDueLabel,
+                                  value: '₹$_extraAmountDue',
+                                ),
+                                if (_isLoadingFeeQuote)
+                                  DetailRow(
+                                    label: l10n.gstLabel('GST', '—'),
+                                    value: l10n.loadingEllipsis,
+                                  )
+                                else if (_feeQuote != null)
+                                  for (final rate
+                                      in _feeQuote!.applicableGstRates)
+                                    DetailRow(
+                                      label: l10n.gstLabel(
+                                        rate.taxName,
+                                        rate.taxPercent.toString(),
+                                      ),
+                                      value:
+                                          '₹${rate.amountFor(_feeQuote!.subtotal)}',
+                                    ),
+                                TotalRow(
+                                  label: l10n.totalLabel,
+                                  value: '₹$_payableAmount',
+                                ),
+                              ],
                             ),
                           ),
                       ],
@@ -276,7 +364,7 @@ class _EditAddonsScreenState extends State<EditAddonsScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 child: PrimaryButton(
                   label: _isSaving ? l10n.savingAddons : l10n.saveAddons,
-                  onTap: _isSaving ? null : _save,
+                  onTap: (_isSaving || _isLoadingFeeQuote) ? null : _save,
                 ),
               ),
           ],

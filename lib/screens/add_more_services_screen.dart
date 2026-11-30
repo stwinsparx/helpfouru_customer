@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/services/api_service.dart';
 import '../core/services/inline_checkout.dart';
 import '../l10n/app_localizations.dart';
+import '../models/app_state.dart';
 import '../models/order.dart';
 import '../models/service_category.dart' show ServiceAddOn, ServiceDetailResult;
 import '../theme/app_theme.dart';
@@ -68,6 +69,14 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
   List<ServiceAddOn> _addOns = const [];
   final Set<int> _selectedAddOnIds = {};
 
+  /// The platform fee + GST for [_subtotal], refetched every time that
+  /// changes (picking a service or toggling an add-on changes the amount
+  /// the fee/GST are calculated on) — `null` while loading or before a
+  /// service is picked, since there's nothing payable to quote a fee for
+  /// yet.
+  PlatformFeeQuote? _feeQuote;
+  bool _isLoadingFeeQuote = false;
+
   /// Same checkout policy `BookingScreen` shows before a brand-new order's
   /// payment — shown here too since confirming a new sub-order on an
   /// existing order can also trigger a Razorpay charge via [InlineCheckout].
@@ -85,9 +94,9 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
     super.dispose();
   }
 
-  /// The selected service's own price plus every selected add-on's — what
-  /// checkout, if required, will charge.
-  int get _payableAmount {
+  /// The selected service's own price plus every selected add-on's, before
+  /// platform fee/GST.
+  int get _subtotal {
     final service = _services.firstWhere(
       (s) => s.id == _selectedServiceId,
       orElse: () => const AvailableService(id: -1),
@@ -105,6 +114,35 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
     return servicePrice + addOnsTotal;
   }
 
+  /// [_subtotal] plus platform fee and GST on it, once [_feeQuote] has
+  /// resolved for the current amount — what checkout actually charges via
+  /// Razorpay, mirroring `AppState.payable` for a brand-new order.
+  int get _payableAmount {
+    final quote = _feeQuote;
+    if (quote == null || quote.subtotal != _subtotal) return _subtotal;
+    return quote.payable;
+  }
+
+  /// Refetches the platform fee + GST for the current [_subtotal] — called
+  /// every time a service pick or add-on toggle changes that amount.
+  Future<void> _fetchFeeQuote() async {
+    final amount = _subtotal;
+    if (amount <= 0) {
+      setState(() => _feeQuote = null);
+      return;
+    }
+    setState(() => _isLoadingFeeQuote = true);
+    final quote = await PlatformFeeQuote.fetch(
+      apiService: _apiService,
+      subtotal: amount,
+    );
+    if (!mounted) return;
+    setState(() {
+      _feeQuote = quote;
+      _isLoadingFeeQuote = false;
+    });
+  }
+
   /// Selects [service] and re-fetches its own add-ons, replacing whatever
   /// add-on selection belonged to a previously picked service.
   Future<void> _selectService(AvailableService service) async {
@@ -114,6 +152,7 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
       _selectedAddOnIds.clear();
       _isLoadingAddOns = true;
     });
+    _fetchFeeQuote();
     try {
       final response = await _apiService.get(
         '/customer/service-detail/${service.id}',
@@ -140,6 +179,7 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
     setState(() {
       if (!_selectedAddOnIds.remove(addOnId)) _selectedAddOnIds.add(addOnId);
     });
+    _fetchFeeQuote();
   }
 
   Future<void> _fetchAvailableServices() async {
@@ -186,12 +226,31 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
     var isSuccess = false;
     Map<String, dynamic>? data;
     String? errorMessage;
+    final quote = _feeQuote;
+    final hasMatchingQuote = quote != null && quote.subtotal == _subtotal;
     try {
       final response = await _apiService.post(
         '/customer/orders/${widget.orderId}/sub-orders',
         data: {
           'service_id': serviceId,
           'addon_ids': _selectedAddOnIds.toList(),
+          if (hasMatchingQuote) ...{
+            'gst_percent': ?(quote.gstRates.isNotEmpty
+                ? quote.gstPercent
+                : null),
+            'gst_amount': ?(quote.gstRates.isNotEmpty ? quote.gstTotal : null),
+            'gst_breakdown': quote.applicableGstRates
+                .map(
+                  (rate) => {
+                    'tax_name': rate.taxName,
+                    'tax_percent': rate.taxPercent,
+                    'tax_amount': rate.amountFor(quote.subtotal),
+                  },
+                )
+                .toList(),
+            'zone_id': ?quote.zoneId,
+            'payable_amount': quote.payable,
+          },
         },
       );
       isSuccess = response.data['is_success'] == true;
@@ -324,6 +383,36 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
                                 ],
                               ),
                             ),
+                          AppCard(
+                            child: Column(
+                              children: [
+                                DetailRow(
+                                  label: l10n.serviceAmountLabel,
+                                  value: '₹$_subtotal',
+                                ),
+                                if (_isLoadingFeeQuote)
+                                  DetailRow(
+                                    label: l10n.gstLabel('GST', '—'),
+                                    value: l10n.loadingEllipsis,
+                                  )
+                                else if (_feeQuote != null)
+                                  for (final rate
+                                      in _feeQuote!.applicableGstRates)
+                                    DetailRow(
+                                      label: l10n.gstLabel(
+                                        rate.taxName,
+                                        rate.taxPercent.toString(),
+                                      ),
+                                      value:
+                                          '₹${rate.amountFor(_feeQuote!.subtotal)}',
+                                    ),
+                                TotalRow(
+                                  label: l10n.totalLabel,
+                                  value: '₹$_payableAmount',
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
                       ],
                     ),
@@ -337,7 +426,10 @@ class _AddMoreServicesScreenState extends State<AddMoreServicesScreen> {
                     label: _isSubmitting
                         ? l10n.addingService
                         : l10n.confirmAddService,
-                    onTap: (_selectedServiceId == null || _isSubmitting)
+                    onTap:
+                        (_selectedServiceId == null ||
+                            _isSubmitting ||
+                            _isLoadingFeeQuote)
                         ? null
                         : _confirm,
                   ),

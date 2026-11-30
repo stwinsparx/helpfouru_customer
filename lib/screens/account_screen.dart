@@ -9,6 +9,7 @@ import '../widgets/common.dart';
 import 'personal_info_screen.dart';
 import 'saved_addresses_screen.dart';
 import 'help_support_screen.dart';
+import 'reported_issues_screen.dart';
 import 'settings_screen.dart';
 import 'privacy_screen.dart';
 import 'login_screen.dart';
@@ -248,6 +249,16 @@ class _AccountScreenState extends State<AccountScreen> {
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => const HelpSupportScreen(),
+                      ),
+                    ),
+                  ),
+                  _AccountItem(
+                    icon: FontAwesomeIcons.triangleExclamation,
+                    title: l10n.reportedIssuesTitle,
+                    subtitle: l10n.reportedIssuesSubtitle,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const ReportedIssuesScreen(),
                       ),
                     ),
                   ),

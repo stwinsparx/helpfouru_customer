@@ -3,7 +3,7 @@ import '../core/services/token_storage.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
-import 'login_screen.dart';
+import 'permissions_intro_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
@@ -37,11 +37,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  void _goToLogin() {
+  void _goToPermissions() {
     TokenStorage.markOnboardingSeen();
-    Navigator.of(
-      context,
-    ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginScreen()));
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const PermissionsIntroScreen()),
+    );
   }
 
   void _next() {
@@ -51,7 +51,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         curve: Curves.easeOut,
       );
     } else {
-      _goToLogin();
+      _goToPermissions();
     }
   }
 
@@ -108,7 +108,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       child: isLast
                           ? null
                           : TextButton(
-                              onPressed: _goToLogin,
+                              onPressed: _goToPermissions,
                               child: Text(
                                 AppLocalizations.of(context).skip,
                                 style: const TextStyle(

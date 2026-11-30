@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'api_service.dart';
+import 'token_storage.dart';
 
 /// Handles an incoming FCM message while the app is fully terminated or in
 /// the background. Must be a top-level (or static) function — the OS spawns
@@ -101,6 +103,12 @@ class PushNotificationService {
     FirebaseMessaging.onMessage.listen(_showForegroundNotification);
     FirebaseMessaging.onMessageOpenedApp.listen(_handleMessageOpenedApp);
 
+    // Firebase can rotate this device's token at any time (reinstall, app
+    // data cleared, periodic rotation) — without this, a token rotating
+    // while the customer stays logged in (no fresh verify-otp call) leaves
+    // the backend pushing to a now-dead token until the next login.
+    FirebaseMessaging.instance.onTokenRefresh.listen(sendTokenIfLoggedIn);
+
     // The message that actually launched the app from fully terminated
     // (tapped from the system tray while the app wasn't running at all) —
     // `onMessageOpenedApp` only fires for a background→foreground tap, not
@@ -172,6 +180,30 @@ class PushNotificationService {
     } catch (e) {
       debugPrint('FCM getToken failed: $e');
       return null;
+    }
+  }
+
+  /// Pushes [newToken] to the backend — only while a session exists
+  /// ([TokenStorage.readToken] is non-null), since a logged-out device has
+  /// no account to attach the token to (the next login's own `verify-otp`
+  /// call sends it anyway). Used both by [onTokenRefresh] above (a token
+  /// rotating at runtime) and by `PermissionsIntroScreen` right after the
+  /// customer grants notification permission while already logged in
+  /// (e.g. revisiting permission settings after first granting it) — a
+  /// freshly granted permission can be the first time [getToken] actually
+  /// returns a real value instead of `null`. Best-effort: a failure here
+  /// just means this device's push delivery stays stale until the next
+  /// launch or login, not a crash.
+  Future<void> sendTokenIfLoggedIn(String newToken) async {
+    try {
+      final sessionToken = await TokenStorage.readToken();
+      if (sessionToken == null) return;
+      await ApiService().post(
+        '/customer/update-fcm-token',
+        data: {'firebase_token': newToken},
+      );
+    } catch (e) {
+      debugPrint('FCM token refresh send failed: $e');
     }
   }
 }

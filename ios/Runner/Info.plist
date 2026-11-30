@@ -28,6 +28,10 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>HelpFourU uses your location to find nearby service professionals and secure your login.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>HelpFourU uses your camera to take photos for your profile picture and service reviews.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>HelpFourU uses your photo library so you can upload a profile photo and attach images when needed.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

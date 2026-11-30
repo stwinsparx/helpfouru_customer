@@ -12,6 +12,12 @@ import 'screens/order_detail_screen.dart';
 import 'screens/splash_screen.dart';
 import 'theme/app_theme.dart';
 
+/// The app's single root [Navigator], reachable from places with no
+/// [BuildContext] of their own — e.g. [ApiService]'s interceptor, which
+/// needs to push [LoginScreen] on a revoked session from deep inside a
+/// Dio callback.
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
@@ -34,7 +40,6 @@ class HelpFourUApp extends StatefulWidget {
 class _HelpFourUAppState extends State<HelpFourUApp> {
   final _state = AppState();
   final _localeController = LocaleController();
-  final _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<Map<String, dynamic>>? _notificationTapSub;
 
   @override
@@ -73,9 +78,12 @@ class _HelpFourUAppState extends State<HelpFourUApp> {
   /// being resumed isn't instant) — retrying once post-frame instead of
   /// just dropping the tap on a `null` navigator means a slow resume can't
   /// silently eat a notification tap with zero trace.
-  void _handleNotificationTap(Map<String, dynamic> data, {bool isRetry = false}) {
+  void _handleNotificationTap(
+    Map<String, dynamic> data, {
+    bool isRetry = false,
+  }) {
     debugPrint('Notification tap data: $data (retry=$isRetry)');
-    final navigator = _navigatorKey.currentState;
+    final navigator = rootNavigatorKey.currentState;
     if (navigator == null) {
       if (isRetry) {
         debugPrint('Notification tap dropped: no navigator after retry');
@@ -112,7 +120,7 @@ class _HelpFourUAppState extends State<HelpFourUApp> {
       child: LocaleControllerScope(
         controller: _localeController,
         child: MaterialApp(
-          navigatorKey: _navigatorKey,
+          navigatorKey: rootNavigatorKey,
           title: 'HelpFourU',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,

@@ -7,9 +7,11 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
 import '../l10n/app_localizations.dart';
 import '../models/order.dart';
+import '../models/service_category.dart' show formatPrice;
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/rating_sheet.dart';
+import '../widgets/report_issue_sheet.dart';
 import 'add_more_services_screen.dart';
 import 'edit_addons_screen.dart';
 import 'tracking_screen.dart';
@@ -304,71 +306,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   afterPhotos: result.afterWorkPhotos,
                 ),
 
-              if (result.subOrders.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8, top: 2),
-                  child: Text(
-                    l10n.additionalServicesTitle,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                ),
-                for (final subOrder in result.subOrders)
-                  _SubOrderCard(
-                    subOrder: subOrder,
-                    onEditAddons:
-                        subOrder.serviceId != null && !subOrder.isFinished
-                        ? () => _editAddons(subOrder)
-                        : null,
-                  ),
-              ],
-
-              AppCard(
-                child: Column(
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        l10n.priceSummaryTitle,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    DetailRow(
-                      label: order.displayService,
-                      value: order.displayPrice,
-                    ),
-                    for (final subOrder in result.subOrders)
-                      DetailRow(
-                        label: subOrder.displayService,
-                        value: subOrder.displayPrice,
-                      ),
-                    if (result.platformFeeTotal > 0)
-                      DetailRow(
-                        label: l10n.platformFeeLabel,
-                        value: result.displayPlatformFeeTotal,
-                      ),
-                    for (final line in result.combinedGstBreakdown)
-                      if (line.taxAmount > 0)
-                        DetailRow(
-                          label: line.taxName,
-                          value: line.displayAmount,
-                        ),
-                    TotalRow(
-                      label: result.subOrders.isNotEmpty
-                          ? l10n.grandTotalLabel
-                          : l10n.totalLabel,
-                      value: result.displayPayableTotal,
-                    ),
-                  ],
-                ),
+              _PriceSummaryCard(
+                order: order,
+                subOrders: result.subOrders,
+                platformFeeTotal: result.platformFeeTotal,
+                displayPlatformFeeTotal: result.displayPlatformFeeTotal,
+                combinedGstBreakdown: result.combinedGstBreakdown,
+                displayPayableTotal: result.displayPayableTotal,
+                onEditSubOrderAddons: (subOrder) => _editAddons(subOrder),
               ),
 
               if (result.canAddMoreServices) ...[
@@ -378,6 +323,17 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   onTap: _addMoreServices,
                 ),
               ],
+              const SizedBox(height: 6),
+              SecondaryButton(
+                label: l10n.reportIssueAction,
+                onTap: () => showReportIssueSheet(
+                  context,
+                  orderId: order.id,
+                  orderLabel: order.displayService.isNotEmpty
+                      ? order.displayService
+                      : '#${order.orderNumber ?? order.id}',
+                ),
+              ),
               if (order.isCompleted && result.provider != null) ...[
                 const SizedBox(height: 6),
                 order.isReview
@@ -446,11 +402,10 @@ class _TrackOrderButton extends StatelessWidget {
   }
 }
 
-/// Merges the primary order's own info (status, date/slot, price) and its
-/// add-ons into a single card — the same "one entity" layout
-/// [_SubOrderCard] already uses for each additional service, so the primary
-/// order reads consistently with the rest of the screen instead of being
-/// split across two separate cards.
+/// The primary order's own info (status, date/slot, price) and its add-ons,
+/// merged into a single card. Additional services (sub-orders) no longer
+/// get their own cards on this screen — see [_PriceSummaryCard], which
+/// folds them into a collapsible row inside the bill instead.
 class _OrderInfoCard extends StatelessWidget {
   const _OrderInfoCard({required this.order, this.onEditAddons});
 
@@ -545,6 +500,266 @@ class _OrderInfoCard extends StatelessWidget {
             const SizedBox(height: 4),
             for (final addOn in order.addOns)
               _AddOnLineRow(addOn: addOn, isLast: addOn == order.addOns.last),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The "Price Summary" bill card — service + sub-order line items, platform
+/// fee, GST breakdown and the grand total. Additional services collapse
+/// into a single tappable "Additional Services (N)" row (default collapsed)
+/// instead of full always-expanded cards above the bill, so the bill reads
+/// as one place for "what am I being charged" while the per-service detail
+/// stays available on demand.
+class _PriceSummaryCard extends StatefulWidget {
+  const _PriceSummaryCard({
+    required this.order,
+    required this.subOrders,
+    required this.platformFeeTotal,
+    required this.displayPlatformFeeTotal,
+    required this.combinedGstBreakdown,
+    required this.displayPayableTotal,
+    required this.onEditSubOrderAddons,
+  });
+
+  final OrderDetailInfo order;
+  final List<OrderDetailInfo> subOrders;
+  final int platformFeeTotal;
+  final String displayPlatformFeeTotal;
+  final List<OrderGstLine> combinedGstBreakdown;
+  final String displayPayableTotal;
+  final void Function(OrderDetailInfo subOrder) onEditSubOrderAddons;
+
+  @override
+  State<_PriceSummaryCard> createState() => _PriceSummaryCardState();
+}
+
+class _PriceSummaryCardState extends State<_PriceSummaryCard> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final hasSubOrders = widget.subOrders.isNotEmpty;
+
+    return AppCard(
+      child: Column(
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              l10n.priceSummaryTitle,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: AppColors.muted,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          DetailRow(
+            label: widget.order.displayService,
+            value: widget.order.displayPrice,
+          ),
+          if (hasSubOrders)
+            GestureDetector(
+              onTap: () => setState(() => _expanded = !_expanded),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                decoration: const BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: Color(0xFFEEF2F5)),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          l10n.additionalServicesTitle,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.mint,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${widget.subOrders.length}',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.greenDark,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        Text(
+                          formatPrice(
+                            widget.subOrders
+                                .fold<int>(
+                                  0,
+                                  (sum, s) =>
+                                      sum +
+                                      (num.tryParse(s.totalPrice ?? '') ?? 0)
+                                          .round(),
+                                )
+                                .toString(),
+                          ),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        AnimatedRotation(
+                          turns: _expanded ? 0.5 : 0,
+                          duration: const Duration(milliseconds: 180),
+                          child: const Icon(
+                            Icons.keyboard_arrow_down,
+                            size: 18,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (hasSubOrders)
+            AnimatedCrossFade(
+              duration: const Duration(milliseconds: 180),
+              crossFadeState: _expanded
+                  ? CrossFadeState.showFirst
+                  : CrossFadeState.showSecond,
+              firstChild: Column(
+                children: [
+                  for (final subOrder in widget.subOrders)
+                    _SubOrderSummaryRow(
+                      subOrder: subOrder,
+                      onEditAddons:
+                          subOrder.serviceId != null && !subOrder.isFinished
+                          ? () => widget.onEditSubOrderAddons(subOrder)
+                          : null,
+                    ),
+                ],
+              ),
+              secondChild: const SizedBox(width: double.infinity),
+            ),
+          // Platform fee is charged on every order, so this is shown
+          // whenever the order carries a `platform_fee` value at all —
+          // not only when it happens to be non-zero — so it's never
+          // silently missing from the bill.
+          if (widget.order.platformFee != null)
+            DetailRow(
+              label: l10n.platformFeeLabel,
+              value: widget.displayPlatformFeeTotal,
+            ),
+          for (final line in widget.combinedGstBreakdown)
+            if (line.taxAmount > 0)
+              DetailRow(label: line.taxName, value: line.displayAmount),
+          TotalRow(
+            label: hasSubOrders ? l10n.grandTotalLabel : l10n.totalLabel,
+            value: widget.displayPayableTotal,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One sub-order's row inside the expanded "Additional Services" accordion
+/// — name, status, slot and price, plus its own add-ons and an "Edit
+/// Add-ons" action, same info [_SubOrderCard] showed as a full card, just
+/// nested inside the bill instead of occupying its own card above it.
+class _SubOrderSummaryRow extends StatelessWidget {
+  const _SubOrderSummaryRow({required this.subOrder, this.onEditAddons});
+
+  final OrderDetailInfo subOrder;
+  final VoidCallback? onEditAddons;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  subOrder.displayService,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _StatusPill(status: subOrder.status, label: subOrder.statusLabel),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (subOrder.bookingSlot != null)
+            _InfoRow(
+              label: l10n.bookingSlotLabel,
+              value: subOrder.bookingSlot!,
+            ),
+          _InfoRow(
+            label: l10n.servicePriceLabel,
+            value: subOrder.displayServicePrice,
+          ),
+          _InfoRow(
+            label: l10n.orderTotalLabel,
+            value: subOrder.displayPrice,
+            emphasise: true,
+          ),
+          if (subOrder.addOns.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            const Divider(height: 1, color: Color(0xFFEEF2F5)),
+            for (final addOn in subOrder.addOns)
+              _AddOnLineRow(
+                addOn: addOn,
+                isLast: addOn == subOrder.addOns.last,
+              ),
+          ],
+          if (onEditAddons != null) ...[
+            const SizedBox(height: 4),
+            GestureDetector(
+              onTap: onEditAddons,
+              child: Text(
+                l10n.editAddonsAction,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.blue,
+                ),
+              ),
+            ),
           ],
         ],
       ),
@@ -768,98 +983,6 @@ class _WorkPhotoStrip extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// One card per sub-order under "Additional Services" — its own status
-/// badge, price and add-ons, independent from the primary order's.
-class _SubOrderCard extends StatelessWidget {
-  const _SubOrderCard({required this.subOrder, this.onEditAddons});
-
-  final OrderDetailInfo subOrder;
-
-  /// Opens the add-on editor for this specific sub-order — `null` when its
-  /// `service_id` isn't known, in which case no "Edit" action is shown.
-  final VoidCallback? onEditAddons;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return AppCard(
-      radius: 14,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  subOrder.displayService,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              _StatusPill(status: subOrder.status, label: subOrder.statusLabel),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (subOrder.bookingSlot != null)
-            _InfoRow(
-              label: l10n.bookingSlotLabel,
-              value: subOrder.bookingSlot!,
-            ),
-          _InfoRow(
-            label: l10n.servicePriceLabel,
-            value: subOrder.displayServicePrice,
-          ),
-          _InfoRow(
-            label: l10n.orderTotalLabel,
-            value: subOrder.displayPrice,
-            emphasise: true,
-          ),
-          const SizedBox(height: 8),
-          const Divider(height: 1, color: Color(0xFFEEF2F5)),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                l10n.orderAddonsLabel,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.muted,
-                ),
-              ),
-              if (onEditAddons != null)
-                GestureDetector(
-                  onTap: onEditAddons,
-                  child: Text(
-                    l10n.editAddonsAction,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.blue,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          if (subOrder.addOns.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            for (final addOn in subOrder.addOns)
-              _AddOnLineRow(
-                addOn: addOn,
-                isLast: addOn == subOrder.addOns.last,
-              ),
-          ],
-        ],
-      ),
     );
   }
 }

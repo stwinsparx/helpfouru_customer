@@ -10,6 +10,7 @@ class TokenStorage {
   static const _tokenKey = 'auth_token';
   static const _authDataKey = 'auth_data';
   static const _onboardingSeenKey = 'onboarding_seen';
+  static const _permissionsIntroSeenKey = 'permissions_intro_seen';
   static const _storage = FlutterSecureStorage();
 
   /// Reads [key], treating a decrypt failure as "no value" instead of
@@ -48,6 +49,14 @@ class TokenStorage {
 
   static Future<void> markOnboardingSeen() =>
       _storage.write(key: _onboardingSeenKey, value: 'true');
+
+  static Future<bool> hasSeenPermissionsIntro() async {
+    final raw = await _readOrSelfHeal(_permissionsIntroSeenKey);
+    return raw == 'true';
+  }
+
+  static Future<void> markPermissionsIntroSeen() =>
+      _storage.write(key: _permissionsIntroSeenKey, value: 'true');
 
   static Future<void> saveToken(String token) =>
       _storage.write(key: _tokenKey, value: token);

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
 import '../widgets/bottom_nav.dart';
 import 'emergency_contacts_screen.dart';
 import 'home_screen.dart';
@@ -92,19 +91,13 @@ class _AppShellState extends State<AppShell> {
                   width: 56,
                   height: 56,
                   clipBehavior: Clip.antiAlias,
-                  decoration: const BoxDecoration(
-                    color: AppColors.danger,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
                     shape: BoxShape.circle,
-                    border: Border.fromBorderSide(
-                      BorderSide(color: Colors.white, width: 3),
+                    border: Border.all(
+                      color: Colors.red.withValues(alpha: 0.9),
+                      width: 2,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Color(0x33000000),
-                        blurRadius: 10,
-                        offset: Offset(0, 3),
-                      ),
-                    ],
                   ),
                   padding: const EdgeInsets.all(12),
                   child: Image.asset(

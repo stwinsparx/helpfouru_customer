@@ -6,12 +6,16 @@ import '../models/app_state.dart';
 import '../theme/app_theme.dart';
 import 'login_screen.dart';
 import 'onboarding_screen.dart';
+import 'permissions_intro_screen.dart';
 import 'shell.dart';
 
 /// Decides where the app opens:
 /// - a saved login (from a prior successful `auth/verify-otp` + profile
 ///   save) found in local storage → straight into [AppShell];
-/// - no saved login, but onboarding has been shown before → [LoginScreen];
+/// - no saved login, but onboarding AND the permissions intro have both
+///   been shown before → [LoginScreen];
+/// - no saved login, onboarding seen but the permissions intro has not
+///   (e.g. the app was closed between the two) → [PermissionsIntroScreen];
 /// - otherwise (first ever launch) → [OnboardingScreen].
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -41,14 +45,17 @@ class _SplashScreenState extends State<SplashScreen> {
     unawaited(AppStateScope.of(context).loadZone());
     final isLoggedIn = await TokenStorage.hasAuthData();
     final hasSeenOnboarding = await TokenStorage.hasSeenOnboarding();
+    final hasSeenPermissionsIntro = await TokenStorage.hasSeenPermissionsIntro();
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => isLoggedIn
             ? const AppShell()
-            : hasSeenOnboarding
-            ? const LoginScreen()
-            : const OnboardingScreen(),
+            : !hasSeenOnboarding
+            ? const OnboardingScreen()
+            : !hasSeenPermissionsIntro
+            ? const PermissionsIntroScreen()
+            : const LoginScreen(),
       ),
     );
   }
