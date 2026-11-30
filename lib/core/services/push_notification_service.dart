@@ -174,13 +174,18 @@ class PushNotificationService {
   /// which is what actually works — deprecated is not the same as broken,
   /// and correctness here matters more than avoiding the lint.
   Future<String?> getToken() async {
-    try {
-      // ignore: deprecated_member_use
-      return await _messaging.getToken();
-    } catch (e) {
-      debugPrint('FCM getToken failed: $e');
-      return null;
+    // shortcut: fixed 5 tries x 2s, covers first-launch APNs/FCM registration lag; upgrade to onRegistered stream if still null after this.
+    for (var i = 0; i < 5; i++) {
+      try {
+        // ignore: deprecated_member_use
+        final token = await _messaging.getToken();
+        if (token != null) return token;
+      } catch (e) {
+        debugPrint('FCM getToken failed: $e');
+      }
+      await Future.delayed(const Duration(seconds: 2));
     }
+    return null;
   }
 
   /// Pushes [newToken] to the backend — only while a session exists
