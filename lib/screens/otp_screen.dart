@@ -32,7 +32,12 @@ class OtpScreen extends StatefulWidget {
     required this.identifier,
     required this.type,
     this.countryCode,
+    this.coordinatesFuture,
   });
+
+  /// GPS fix started earlier by [LoginScreen], so verify doesn't wait on it.
+  /// Null falls back to fetching it at verify time.
+  final Future<String?>? coordinatesFuture;
 
   /// The phone number or email the OTP was sent to, exactly as submitted on
   /// [LoginScreen] — sent back verbatim as `phone`/`email` on
@@ -67,9 +72,13 @@ class _OtpScreenState extends State<OtpScreen> {
   Timer? _resendTimer;
   Duration _remainingCooldown = _resendCooldown;
 
+  // Fetched as soon as this screen opens, so verify doesn't wait on it.
+  late final Future<String?> _firebaseTokenFuture;
+
   @override
   void initState() {
     super.initState();
+    _firebaseTokenFuture = PushNotificationService.instance.getToken();
     _startResendCooldown();
   }
 
@@ -145,8 +154,15 @@ class _OtpScreenState extends State<OtpScreen> {
     String? errorMessage;
     try {
       final deviceName = await DeviceInfoService.deviceName();
-      final coordinates = await DeviceInfoService.loginCoordinates();
-      final firebaseToken = await PushNotificationService.instance.getToken();
+      // shortcut: 5s cap on best-effort GPS/token so a hung fix never blocks the request; upgrade to parallel fetch if slow.
+      final coordinates =
+          await (widget.coordinatesFuture ??
+                  DeviceInfoService.loginCoordinates())
+              .timeout(const Duration(seconds: 5), onTimeout: () => null);
+      final firebaseToken = await _firebaseTokenFuture.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => null,
+      );
       final identifierField = widget.type == LoginIdentifierType.email
           ? 'email'
           : 'phone';

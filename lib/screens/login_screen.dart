@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:smart_auth/smart_auth.dart';
 import '../core/services/api_service.dart';
+import '../core/services/device_info_service.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -25,6 +26,9 @@ class _LoginScreenState extends State<LoginScreen> {
   String _code = '+91';
   bool _isSubmitting = false;
   late final _termsTap = TapGestureRecognizer()..onTap = _showTerms;
+  // Starts GPS now so it's ready by the time OtpScreen verifies.
+  late final Future<String?> _coordinates =
+      DeviceInfoService.loginCoordinates();
 
   @override
   void initState() {
@@ -65,6 +69,7 @@ class _LoginScreenState extends State<LoginScreen> {
           identifier: _mobile.text.trim(),
           type: LoginIdentifierType.mobile,
           countryCode: _code,
+          coordinatesFuture: _coordinates,
         ),
       ),
     );
@@ -81,8 +86,11 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!success || !mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            OtpScreen(identifier: email, type: LoginIdentifierType.email),
+        builder: (_) => OtpScreen(
+          identifier: email,
+          type: LoginIdentifierType.email,
+          coordinatesFuture: _coordinates,
+        ),
       ),
     );
   }
@@ -92,7 +100,10 @@ class _LoginScreenState extends State<LoginScreen> {
   /// by [_continue] and [_continueWithEmail] since both otherwise do the
   /// exact same request/error-handling dance before pushing [OtpScreen].
   /// Returns whether the request succeeded.
-  Future<bool> _submitLogin({required String field, required String value}) async {
+  Future<bool> _submitLogin({
+    required String field,
+    required String value,
+  }) async {
     setState(() => _isSubmitting = true);
     var isSuccess = false;
     var hadException = false;

@@ -22,7 +22,7 @@ Future<void> firebaseBackgroundMessageHandler(RemoteMessage message) async {
   debugPrint('FCM background message: ${message.messageId}');
 }
 
-/// Sets up Firebase Cloud Messaging: permission request, token retrieval,
+/// Sets up Firebase Cloud Messaging: token retrieval,
 /// foreground message display (via a local notification, since FCM's own
 /// system tray entry is suppressed while the app is in the foreground),
 /// and notification-tap handling.
@@ -74,12 +74,15 @@ class PushNotificationService {
     if (_isInitialized) return;
     _isInitialized = true;
 
-    await _messaging.requestPermission(alert: true, badge: true, sound: true);
-
+    // No permission prompt here: permissions are requested on PermissionsIntroScreen.
     await _localNotifications.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-        iOS: DarwinInitializationSettings(),
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+        ),
       ),
       onDidReceiveNotificationResponse: (response) {
         final payload = response.payload;
@@ -174,8 +177,8 @@ class PushNotificationService {
   /// which is what actually works — deprecated is not the same as broken,
   /// and correctness here matters more than avoiding the lint.
   Future<String?> getToken() async {
-    // shortcut: fixed 5 tries x 2s, covers first-launch APNs/FCM registration lag; upgrade to onRegistered stream if still null after this.
-    for (var i = 0; i < 5; i++) {
+    // shortcut: max 3 tries, 1s apart (~2s worst case), covers brief first-launch APNs/FCM lag; upgrade to onRegistered stream if still null after this.
+    for (var i = 0; i < 3; i++) {
       try {
         // ignore: deprecated_member_use
         final token = await _messaging.getToken();
@@ -183,7 +186,7 @@ class PushNotificationService {
       } catch (e) {
         debugPrint('FCM getToken failed: $e');
       }
-      await Future.delayed(const Duration(seconds: 2));
+      if (i < 2) await Future.delayed(const Duration(seconds: 1));
     }
     return null;
   }

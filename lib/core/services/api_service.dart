@@ -34,11 +34,13 @@ class ApiService {
     final dio = Dio(
       BaseOptions(
         baseUrl: 'https://api.helpfouru.com/api',
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 15),
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 20),
+        sendTimeout: const Duration(seconds: 20),
         headers: {
           'Accept': 'application/json',
           'Content-Type': 'application/json',
+          'User-Agent': 'HelpFourU-Customer/1.0 (Android)',
         },
       ),
     );
@@ -112,36 +114,19 @@ class ApiService {
 
   /// Detects a session-revoked failure in a response body and triggers the
   /// global logout, regardless of the HTTP status the body arrived under.
-  ///
-  /// This backend reports some failures as `is_success: false` with the
-  /// real failure code in a body-level `statusCode` field while the HTTP
-  /// status itself stays 200 — so a "session no longer valid" response does
-  /// not necessarily throw a DioException and reach onError. Checked from
-  /// both onResponse (the normal case) and onError (in case a 401 ever does
-  /// arrive as a genuine non-2xx HTTP status instead).
   static void _checkForRevokedSession(dynamic data) {
     if (data is! Map) return;
     final isAuthRevoked =
         (data['is_success'] == false || data['is_success'] == 0) &&
         data['statusCode'] == 401;
     if (isAuthRevoked) {
-      // Fire-and-forget: the interceptor must still let the
-      // response/error propagate synchronously to the original caller
-      // (its own is_success check or catch block runs as normal), while
-      // the logout happens independently.
       // ignore: discarded_futures
       _forceLogout();
     }
   }
 
   /// Clears the local session and sends the user back to the login screen
-  /// from wherever they currently are — triggered globally by
-  /// [_checkForRevokedSession] above, rather than requiring every screen to
-  /// notice its own request failed auth and handle it.
-  ///
-  /// Mirrors the manual logout flow in account_screen.dart, but navigates
-  /// via [rootNavigatorKey] since there's no BuildContext available from
-  /// inside a Dio interceptor.
+  /// from wherever they currently are.
   static Future<void> _forceLogout() async {
     if (_isForcingLogout) return;
     _isForcingLogout = true;
@@ -161,21 +146,39 @@ class ApiService {
     }
   }
 
+  /// Retries transient Wi-Fi / socket / timeout failures before throwing.
+  Future<Response> _executeWithRetry(
+    Future<Response> Function() requestFn, {
+    int maxAttempts = 2,
+  }) async {
+    for (var attempt = 1;; attempt++) {
+      try {
+        return await requestFn();
+      } on DioException catch (e) {
+        if (attempt >= maxAttempts || !_isRetryableNetworkError(e)) {
+          throw _handleNetworkError(e);
+        }
+        debugPrint(
+          '[API RETRY] Attempt $attempt failed for ${e.requestOptions.path} '
+          '(${e.type}), retrying...',
+        );
+        await Future.delayed(Duration(milliseconds: 500 * attempt));
+      }
+    }
+  }
+
   Future<Response> get(
     String endpoint, {
     Map<String, dynamic>? queryParameters,
     Options? options,
   }) async {
-    try {
-      final response = await _dio.get(
+    return _executeWithRetry(
+      () => _dio.get(
         endpoint,
         queryParameters: queryParameters,
         options: options,
-      );
-      return response;
-    } on DioException catch (e) {
-      throw _handleNetworkError(e);
-    }
+      ),
+    );
   }
 
   Future<Response> post(
@@ -184,17 +187,14 @@ class ApiService {
     Map<String, dynamic>? queryParameters,
     Options? options,
   }) async {
-    try {
-      final response = await _dio.post(
+    return _executeWithRetry(
+      () => _dio.post(
         endpoint,
         data: data,
         queryParameters: queryParameters,
         options: options,
-      );
-      return response;
-    } on DioException catch (e) {
-      throw _handleNetworkError(e);
-    }
+      ),
+    );
   }
 
   Future<Response> put(
@@ -203,17 +203,14 @@ class ApiService {
     Map<String, dynamic>? queryParameters,
     Options? options,
   }) async {
-    try {
-      final response = await _dio.put(
+    return _executeWithRetry(
+      () => _dio.put(
         endpoint,
         data: data,
         queryParameters: queryParameters,
         options: options,
-      );
-      return response;
-    } on DioException catch (e) {
-      throw _handleNetworkError(e);
-    }
+      ),
+    );
   }
 
   Future<Response> delete(
@@ -222,37 +219,38 @@ class ApiService {
     Map<String, dynamic>? queryParameters,
     Options? options,
   }) async {
-    try {
-      final response = await _dio.delete(
+    return _executeWithRetry(
+      () => _dio.delete(
         endpoint,
         data: data,
         queryParameters: queryParameters,
         options: options,
-      );
-      return response;
-    } on DioException catch (e) {
-      throw _handleNetworkError(e);
-    }
+      ),
+    );
   }
 
   dynamic _handleNetworkError(DioException error) {
+    final watch = error.requestOptions.extra['_apiPerfWatch'];
+    final elapsedMs = watch is Stopwatch ? watch.elapsedMilliseconds : -1;
+
+    debugPrint(
+      '[API ERROR] ${error.requestOptions.path} | '
+      'elapsed=${elapsedMs}ms | '
+      'type=${error.type} | '
+      'status=${error.response?.statusCode} | '
+      'err=${error.error} | '
+      'message=${error.message}',
+    );
     return error;
   }
 
-  /// Uploads a single local file to `/upload/public/assets/:folder` (the
-  /// admin panel's generic upload endpoint — this app has no upload UI of
-  /// its own to draw the contract from otherwise) and returns the hosted
-  /// path from `data.filePath`. `is_success` has been observed as both
-  /// `true` and `1` across endpoints, so both are accepted defensively.
+  /// Uploads a single local file to `/upload/public/assets/:folder` and
+  /// returns the hosted path from `data.filePath`.
   Future<String> uploadFile(String folder, String filePath) =>
       uploadFileTo('/upload/public/assets/$folder', filePath, fileKey: 'file');
 
-  /// Like [uploadFile], but against an arbitrary [endpoint] and multipart
-  /// field name ([fileKey]) instead of the `/upload/public/assets/:folder`
-  /// + `file` convention every other caller uses — e.g. the profile-photo
-  /// upload hits the bare `/upload/public` endpoint with field name
-  /// `image`, matching the provider app's own call for the same case
-  /// rather than this app's usual folder-scoped route.
+  /// Like [uploadFile], against an arbitrary [endpoint] and multipart field
+  /// name ([fileKey]).
   Future<String> uploadFileTo(
     String endpoint,
     String filePath, {
@@ -261,28 +259,22 @@ class ApiService {
     final fileName = filePath.split('/').last;
     const maxAttempts = 3;
 
-    for (var attempt = 1; ; attempt++) {
+    for (var attempt = 1;; attempt++) {
       try {
         // Rebuilt on every attempt: a multipart body can only be sent once.
         final formData = FormData.fromMap({
           fileKey: await MultipartFile.fromFile(filePath, filename: fileName),
         });
-        // Photo/document uploads can easily take longer than the default
-        // 15s timeout on a slow mobile connection — give them much more
-        // headroom than a typical JSON request.
+        // Do NOT override contentType with 'multipart/form-data' manually so
+        // Dio attaches the multipart boundary automatically.
         final response = await post(
           endpoint,
           data: formData,
           options: Options(
-            contentType: 'multipart/form-data',
             sendTimeout: const Duration(minutes: 2),
             receiveTimeout: const Duration(minutes: 2),
           ),
         );
-        // Some servers send the multipart-upload response with a
-        // content-type Dio doesn't auto-decode as JSON, leaving
-        // response.data as a raw String instead of a Map — decode it
-        // ourselves in that case.
         final body = response.data is String
             ? jsonDecode(response.data as String) as Map<String, dynamic>
             : response.data as Map<String, dynamic>;
@@ -293,7 +285,7 @@ class ApiService {
         }
         throw Exception(body['message'] as String? ?? 'Upload failed');
       } on DioException catch (e) {
-        if (attempt >= maxAttempts || !_isRetryableUploadError(e)) {
+        if (attempt >= maxAttempts || !_isRetryableNetworkError(e)) {
           throw _handleNetworkError(e);
         }
         debugPrint('Upload attempt $attempt failed (${e.type}), retrying...');
@@ -305,7 +297,7 @@ class ApiService {
   /// Network-level failures only. A real HTTP response (4xx/5xx) is not
   /// retried, because the server already answered and retrying would
   /// repeat the same bad request.
-  bool _isRetryableUploadError(DioException e) {
+  bool _isRetryableNetworkError(DioException e) {
     switch (e.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
