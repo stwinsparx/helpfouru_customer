@@ -365,6 +365,7 @@ class OrderDetailInfo {
     this.creationDt,
     required this.addOns,
     this.isReview = false,
+    this.isReported = false,
   });
 
   final int id;
@@ -406,6 +407,11 @@ class OrderDetailInfo {
   /// order, per `is_review` — see [OrderSummary.isReview] for the same
   /// field on the list endpoint.
   final bool isReview;
+
+  /// Whether there's a currently-open issue report on this order (by
+  /// either side), per `is_reported`. See [OrderDetailResult.issueReports]
+  /// for the full list of reports, including resolved ones.
+  final bool isReported;
 
   /// `service_category_name` plus ` / service_sub_category_name` when the
   /// sub-category is present.
@@ -492,6 +498,7 @@ class OrderDetailInfo {
             .map((e) => OrderAddOnLine.fromJson(e as Map<String, dynamic>))
             .toList(),
         isReview: json['is_review'] == true || json['is_review'] == 1,
+        isReported: json['is_reported'] == true || json['is_reported'] == 1,
       );
 }
 
@@ -544,6 +551,50 @@ class WorkPhoto {
   );
 }
 
+/// A single entry of `GET /customer/orders/:orderId`'s `issue_reports` —
+/// every issue filed against this order so far, by either side
+/// ([reportedBy] tells them apart), newest first.
+class OrderIssueReport {
+  const OrderIssueReport({
+    required this.id,
+    required this.reportedBy,
+    required this.message,
+    required this.status,
+    this.resolutionNote,
+    this.resolvedByName,
+    this.resolvedAt,
+    this.creationDt,
+  });
+
+  final int id;
+
+  /// Raw backend value — `"customer"` or `"provider"`.
+  final String reportedBy;
+  final String message;
+
+  /// Raw backend value — `"open"` or `"resolved"`.
+  final String status;
+  final String? resolutionNote;
+  final String? resolvedByName;
+  final DateTime? resolvedAt;
+  final DateTime? creationDt;
+
+  bool get isResolved => status == 'resolved';
+  bool get reportedByProvider => reportedBy == 'provider';
+
+  factory OrderIssueReport.fromJson(Map<String, dynamic> json) =>
+      OrderIssueReport(
+        id: _asInt(json['id']) ?? 0,
+        reportedBy: json['reported_by'] as String? ?? '',
+        message: json['message'] as String? ?? '',
+        status: json['status'] as String? ?? '',
+        resolutionNote: json['resolution_note'] as String?,
+        resolvedByName: json['resolved_by_name'] as String?,
+        resolvedAt: DateTime.tryParse(json['resolved_at'] as String? ?? ''),
+        creationDt: DateTime.tryParse(json['creation_dt'] as String? ?? ''),
+      );
+}
+
 /// Response payload of `GET /customer/orders/:orderId` — the primary
 /// order's own info + add-ons, plus every sub-order (each a full order with
 /// its own status/price/add-ons) added onto it after it was placed.
@@ -556,11 +607,18 @@ class OrderDetailResult {
     this.grandTotal,
     this.beforeWorkPhotos = const [],
     this.afterWorkPhotos = const [],
+    this.issueReports = const [],
   });
 
   final OrderDetailInfo order;
   final OrderDetailProvider? provider;
   final List<OrderDetailInfo> subOrders;
+
+  /// Every issue report filed against this order so far, from the
+  /// top-level `issue_reports` — newest first, as the backend returns it.
+  /// `order.isReported` only says whether one is currently open; this is
+  /// the full list (message, who filed it, resolution if any).
+  final List<OrderIssueReport> issueReports;
 
   /// Primary `total_price` plus every sub-order's `total_price`. Equals
   /// `order.totalPrice` when there are no sub-orders.
@@ -665,6 +723,9 @@ class OrderDetailResult {
                     [])
                 .map((e) => WorkPhoto.fromJson(e as Map<String, dynamic>))
                 .toList(),
+        issueReports: (json['issue_reports'] as List<dynamic>? ?? [])
+            .map((e) => OrderIssueReport.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 

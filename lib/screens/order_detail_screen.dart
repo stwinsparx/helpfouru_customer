@@ -316,6 +316,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 onEditSubOrderAddons: (subOrder) => _editAddons(subOrder),
               ),
 
+              if (result.issueReports.isNotEmpty) ...[
+                _IssueReportsCard(reports: result.issueReports),
+                const SizedBox(height: 6),
+              ],
+
               if (result.canAddMoreServices) ...[
                 const SizedBox(height: 6),
                 SecondaryButton(
@@ -985,6 +990,141 @@ class _WorkPhotoStrip extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Shows every issue already reported on this order ([order.issue_reports]),
+/// above the "Report an Issue" button that files a new one — same card
+/// style as `_IssueCard` on the standalone "My Reported Issues" screen, just
+/// scoped to this one order's embedded list instead of a separate fetch.
+class _IssueReportsCard extends StatelessWidget {
+  const _IssueReportsCard({required this.reports});
+
+  final List<OrderIssueReport> reports;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AppCard(
+      radius: 14,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.reportedIssuesTitle,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+          ),
+          for (final report in reports) ...[
+            const SizedBox(height: 10),
+            _IssueReportRow(report: report),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _IssueReportRow extends StatelessWidget {
+  const _IssueReportRow({required this.report});
+
+  final OrderIssueReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final (bg, fg, label) = report.isResolved
+        ? (const Color(0xFFE7F8F1), AppColors.success, l10n.issueStatusResolved)
+        : (AppColors.mint, AppColors.greenDark, l10n.issueStatusOpen);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  report.reportedByProvider
+                      ? l10n.issueReportedByProvider
+                      : l10n.issueReportedByYou,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Pill(label: label, background: bg, foreground: fg, fontSize: 9.5),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            report.message,
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.ink,
+              height: 1.4,
+            ),
+          ),
+          if (report.resolutionNote != null &&
+              report.resolutionNote!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF4F7FA),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FaIcon(
+                    FontAwesomeIcons.circleCheck,
+                    size: 12,
+                    color: AppColors.success,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      report.resolutionNote!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (report.creationDt != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _formatIssueReportDate(report.creationDt),
+              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+String _formatIssueReportDate(DateTime? dt) {
+  if (dt == null) return '';
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final local = dt.toLocal();
+  return '${local.day} ${months[local.month - 1]} ${local.year}';
 }
 
 class _AddOnLineRow extends StatelessWidget {

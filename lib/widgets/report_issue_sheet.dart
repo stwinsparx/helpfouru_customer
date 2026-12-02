@@ -55,7 +55,7 @@ class _ReportIssueSheetState extends State<_ReportIssueSheet> {
     String? errorMessage;
     try {
       final response = await _apiService.post(
-        '/orders/${widget.orderId}/report-issue',
+        '/customer/orders/${widget.orderId}/report-issue',
         data: {'message': message},
       );
       didSucceed = response.data['is_success'] == true;
