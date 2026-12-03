@@ -672,6 +672,8 @@
   "noReportedIssuesMessage": "आपने अभी तक कोई समस्या रिपोर्ट नहीं की है",
   "issueStatusOpen": "खुला",
   "issueStatusResolved": "हल हो गया",
+  "issueReportedByYou": "आपके द्वारा रिपोर्ट किया गया",
+  "issueReportedByProvider": "प्रोवाइडर द्वारा रिपोर्ट किया गया",
   "navigateLabel": "दिशा-निर्देश",
   "startedAtLabel": "शुरू हुआ",
   "assignedAtLabel": "सौंपा गया",
