@@ -79,7 +79,9 @@ class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
               Expanded(
                 child: filtered.isEmpty
                     ? Center(
-                        child: EmptyStateCard(title: l10n.noCategoriesMatchSearch),
+                        child: EmptyStateCard(
+                          title: l10n.noCategoriesMatchSearch,
+                        ),
                       )
                     : GridView.builder(
                         padding: const EdgeInsets.only(top: 8),
@@ -89,7 +91,7 @@ class _AllCategoriesScreenState extends State<AllCategoriesScreen> {
                               crossAxisCount: 4,
                               mainAxisSpacing: 18,
                               crossAxisSpacing: 9,
-                              childAspectRatio: 0.95,
+                              childAspectRatio: 0.72,
                             ),
                         itemBuilder: (context, i) {
                           final cat = filtered[i];

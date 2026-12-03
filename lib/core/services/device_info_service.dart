@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
@@ -150,11 +151,18 @@ class DeviceInfoService {
         return null;
       }
 
-      return await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-        ),
-      );
+      // shortcut: a cold GPS fix can hang with no timeout (indoors, emulator),
+      // so cap it and fall back to the last known fix; upgrade to a retry loop if users still see no location.
+      try {
+        return await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 10),
+          ),
+        );
+      } on TimeoutException {
+        return await Geolocator.getLastKnownPosition();
+      }
     } catch (_) {
       // Ignored — position is best-effort.
       return null;

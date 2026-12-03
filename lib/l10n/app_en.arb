@@ -442,6 +442,8 @@
   "@openSettingsButton": { "description": "Button to open device settings when permission is permanently denied" },
   "turnOnLocationButton": "Turn On Location",
   "@turnOnLocationButton": { "description": "Button to open device location settings when GPS is off" },
+  "chooseLocationManuallyButton": "Choose manually",
+  "@chooseLocationManuallyButton": { "description": "Location prompt button to pick an address by hand instead of GPS" },
   "tryAgainButton": "Try Again",
   "@tryAgainButton": { "description": "Generic retry button" },
   "noOrdersFound": "No orders here yet.",

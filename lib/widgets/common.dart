@@ -96,14 +96,23 @@ class CategoryTile extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.start,
           children: [
-            ClipOval(
-              child: Container(
-                width: 52,
-                height: 52,
-                alignment: Alignment.center,
+            Container(
+              width: 80,
+              height: 80,
+              alignment: Alignment.center,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
                 color: tint,
-                child: _buildIcon(),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x1A143250),
+                    blurRadius: 10,
+                    offset: Offset(0, 3),
+                  ),
+                ],
               ),
+              child: _buildIcon(),
             ),
             const SizedBox(height: 6),
             Text(
@@ -112,7 +121,7 @@ class CategoryTile extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink,
                 height: 1.2,
@@ -129,19 +138,19 @@ class CategoryTile extends StatelessWidget {
     if (iconUrl != null && iconUrl!.isNotEmpty) {
       return CachedNetworkImage(
         imageUrl: iconUrl!,
-        width: 52,
-        height: 52,
+        width: 80,
+        height: 80,
         fit: BoxFit.cover,
         errorWidget: (context, url, error) => SizedBox(
-          width: 24,
-          height: 24,
+          width: 48,
+          height: 48,
           child: SvgPicture.asset(localIconAsset!, fit: BoxFit.contain),
         ),
       );
     }
     return SizedBox(
-      width: 24,
-      height: 24,
+      width: 48,
+      height: 48,
       child: SvgPicture.asset(localIconAsset!, fit: BoxFit.contain),
     );
   }

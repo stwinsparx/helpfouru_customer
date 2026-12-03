@@ -1,6 +1,8 @@
+import 'dart:ui' show ImageFilter;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:geolocator/geolocator.dart';
 import '../core/services/api_service.dart';
 import '../core/services/device_info_service.dart';
 import '../l10n/app_localizations.dart';
@@ -33,6 +35,13 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = true;
   CurrentUser? _currentUser;
   String? _currentAddress;
+  bool _locationPromptShown = false;
+
+  final ScrollController _scrollController = ScrollController();
+
+  /// Once the list has scrolled past the banner, the header gets a solid
+  /// brand background so its text stays readable over the list content.
+  bool _headerSolid = false;
 
   List<ServiceCategory> _categories = [];
   bool _isLoadingCategories = true;
@@ -53,6 +62,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     _fetchHomeData();
     _fetchCategories();
     _fetchPopularServices();
@@ -159,6 +169,21 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    // Banner is 16:14 full width; the header sits over its top (status bar + ~140pt).
+    final size = MediaQuery.sizeOf(context);
+    final threshold =
+        size.width * 14 / 16 - (MediaQuery.paddingOf(context).top + 140);
+    final solid = _scrollController.offset > threshold;
+    if (solid != _headerSolid) setState(() => _headerSolid = solid);
+  }
+
   /// Reloads every dashboard data source in parallel — bound to the pull-to-
   /// refresh gesture so a single pull refreshes the whole screen, not just
   /// the home banner/slider data.
@@ -201,7 +226,82 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadCurrentAddress() async {
     final address = await DeviceInfoService.currentAddress();
-    if (mounted) setState(() => _currentAddress = address);
+    if (!mounted) return;
+    setState(() => _currentAddress = address);
+    // Zone is GPS-based too: retry it when missing so the header can show it
+    // (it's cleared when "Use current location" is picked).
+    final state = AppStateScope.of(context);
+    if (state.zoneName == null) {
+      state.loadZone(
+        coordinates: state.selectedAddress?.coordinates,
+        force: true,
+      );
+    }
+    if (address == null && !_locationPromptShown) {
+      _locationPromptShown = true;
+      _promptLocationIfNeeded();
+    }
+  }
+
+  /// Shown once per Home session when no current location can be read
+  /// (GPS off or permission denied): offers to turn it on / allow it, or to
+  /// pick an address manually instead.
+  Future<void> _promptLocationIfNeeded() async {
+    final (status, _) = await DeviceInfoService.currentLocationStatus();
+    if (!mounted || status == LocationStatus.available) return;
+    final state = AppStateScope.of(context);
+    if (state.zoneName != null || state.selectedAddress != null) return;
+
+    final l10n = AppLocalizations.of(context);
+    final (body, primaryLabel, openSettings) = switch (status) {
+      LocationStatus.serviceDisabled => (
+        l10n.locationServiceDisabledBody,
+        l10n.turnOnLocationButton,
+        Geolocator.openLocationSettings,
+      ),
+      LocationStatus.permissionDeniedForever => (
+        l10n.locationPermissionDeniedBody,
+        l10n.openSettingsButton,
+        Geolocator.openAppSettings,
+      ),
+      _ => (
+        l10n.locationPermissionDeniedBody,
+        l10n.grantPermissionButton,
+        null,
+      ),
+    };
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          l10n.locationNotAvailable,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          body,
+          style: const TextStyle(fontSize: 13, color: AppColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              showLocationPickerSheet(context);
+            },
+            child: Text(l10n.chooseLocationManuallyButton),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.of(dialogContext).pop();
+              if (openSettings != null) await openSettings();
+              _loadCurrentAddress();
+            },
+            child: Text(primaryLabel),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Populates `AppState.addresses` from `GET /addresses` so the location
@@ -447,410 +547,437 @@ class _HomeScreenState extends State<HomeScreen> {
         : (state.zoneName != null ? 'zone:${state.zoneName}' : _currentAddress);
     return Container(
       color: AppColors.homeBg,
-      child: RefreshIndicator(
-        color: AppColors.green,
-        onRefresh: _refreshDashboard,
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            _Header(
-              user: _currentUser,
-              address: displayAddress,
-              sliders: _homeData?.homeSliders ?? const [],
-              isLoadingSliders: _isLoading,
-              onTapSearch: () => _openSearch(context),
-              onTapLocation: () => showLocationPickerSheet(context),
-            ),
-            const SizedBox(height: 20),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          RefreshIndicator(
+            color: AppColors.green,
+            onRefresh: _refreshDashboard,
+            child: ListView(
+              controller: _scrollController,
+              padding: EdgeInsets.zero,
+              children: [
+                // Banner runs full-bleed from the top; the transparent header is
+                // pinned over it (below) so the banner scrolls up behind it.
+                _BannerArea(
+                  sliders: _homeData?.homeSliders ?? const [],
+                  isLoadingSliders: _isLoading,
+                  onTapSearch: () => _openSearch(context),
+                ),
+                const SizedBox(height: 20),
 
-            // ── Quick Actions ────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 17),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SectionHead(title: l10n.quickActions),
-                  Row(
+                // ── Quick Actions ────────────────────────────────────────────
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 17),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _QuickAction(
-                        icon: FontAwesomeIcons.receipt,
-                        label: l10n.myOrders,
-                        onTap: () => AppShell.goToTab(context, 1),
-                      ),
-                      _QuickAction(
-                        icon: FontAwesomeIcons.locationCrosshairs,
-                        label: l10n.trackOrder,
-                        badgeCount: _inProgressOrderCount,
-                        onTap: () => OrdersScreen.openWithFilter(
-                          context,
-                          OrderFilter.inProgress,
-                        ),
-                      ),
-                      _QuickAction(
-                        icon: FontAwesomeIcons.gavel,
-                        label: l10n.postBid,
-                        onTap: () => AppShell.goToTab(context, 2),
-                      ),
-                      _QuickAction(
-                        icon: FontAwesomeIcons.bell,
-                        label: l10n.alerts,
-                        onTap: () => AppShell.goToTab(context, 3),
+                      SectionHead(title: l10n.quickActions),
+                      Row(
+                        children: [
+                          _QuickAction(
+                            icon: FontAwesomeIcons.receipt,
+                            label: l10n.myOrders,
+                            onTap: () => AppShell.goToTab(context, 1),
+                          ),
+                          _QuickAction(
+                            icon: FontAwesomeIcons.locationCrosshairs,
+                            label: l10n.trackOrder,
+                            badgeCount: _inProgressOrderCount,
+                            onTap: () => OrdersScreen.openWithFilter(
+                              context,
+                              OrderFilter.inProgress,
+                            ),
+                          ),
+                          _QuickAction(
+                            icon: FontAwesomeIcons.gavel,
+                            label: l10n.postBid,
+                            onTap: () => AppShell.goToTab(context, 2),
+                          ),
+                          _QuickAction(
+                            icon: FontAwesomeIcons.bell,
+                            label: l10n.alerts,
+                            onTap: () => AppShell.goToTab(context, 3),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
+                ),
+                const SizedBox(height: 14),
 
-            // ── Explore Services ────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 17),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SectionHead(
-                    title: l10n.exploreServices,
-                    actionLabel: l10n.viewAll,
-                    onAction: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => AllCategoriesScreen(
-                          categories: _categories,
-                          onCategoryTap: (cat) => _openCategory(context, cat),
+                // ── Explore Services ────────────────────────────────────────
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 17),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SectionHead(
+                        title: l10n.exploreServices,
+                        actionLabel: l10n.viewAll,
+                        onAction: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => AllCategoriesScreen(
+                              categories: _categories,
+                              onCategoryTap: (cat) =>
+                                  _openCategory(context, cat),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (_isLoadingCategories)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (_categories.isEmpty)
+                        EmptyStateCard(
+                          title: l10n.noCategoriesFound,
+                          padding: const EdgeInsets.symmetric(vertical: 24),
+                        )
+                      else
+                        Builder(
+                          builder: (context) {
+                            final showMoreTile =
+                                _categories.length > _maxVisibleCategories;
+                            final visibleCount = showMoreTile
+                                ? _maxVisibleCategories
+                                : _categories.length;
+                            final itemCount =
+                                visibleCount + (showMoreTile ? 1 : 0);
+                            return GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: itemCount,
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 4,
+                                    mainAxisSpacing: 6,
+                                    crossAxisSpacing: 9,
+                                    childAspectRatio: 0.72,
+                                  ),
+                              itemBuilder: (_, i) {
+                                if (showMoreTile && i == visibleCount) {
+                                  return CategoryTile(
+                                    label: l10n.moreServices,
+                                    tint: const Color(0xFFEFF2F6),
+                                    iconWidget: const Icon(
+                                      Icons.grid_view_rounded,
+                                      size: 28,
+                                      color: AppColors.muted,
+                                    ),
+                                    onTap: () => Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => AllCategoriesScreen(
+                                          categories: _categories,
+                                          onCategoryTap: (cat) =>
+                                              _openCategory(context, cat),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+                                final cat = _categories[i];
+                                return CategoryTile(
+                                  iconUrl: cat.image,
+                                  localIconAsset: localCategoryIconFor(
+                                    cat.categoryName,
+                                  ),
+                                  label: cat.categoryName,
+                                  tint:
+                                      categoryTintPalette[i %
+                                          categoryTintPalette.length],
+                                  onTap: () => _openCategory(context, cat),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // ── Special offer banner ────────────────────────────────────
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 17),
+                  child: _homeData?.homeBanner != null
+                      ? HomeBannerCard(
+                          banner: _homeData!.homeBanner!,
+                          onTap: () =>
+                              _openHomeImage(context, _homeData!.homeBanner!),
+                        )
+                      : _SpecialOfferBanner(
+                          onTap: () => _openProviders(context),
+                        ),
+                ),
+                const SizedBox(height: 20),
+
+                // ── Popular Services ─────────────────────────────────────────
+                if (_isLoadingPopularServices || _popularServices.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 17),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SectionHead(title: l10n.popularServices),
+                        if (_isLoadingPopularServices)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 24),
+                            child: Center(child: CircularProgressIndicator()),
+                          )
+                        else
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: _popularServices.length,
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 4,
+                                  mainAxisSpacing: 6,
+                                  crossAxisSpacing: 9,
+                                  childAspectRatio: 0.72,
+                                ),
+                            itemBuilder: (_, i) {
+                              final service = _popularServices[i];
+                              return CategoryTile(
+                                iconUrl: service.image,
+                                localIconAsset: localCategoryIconFor(
+                                  service.categoryName,
+                                ),
+                                label: service.categoryName,
+                                tint:
+                                    categoryTintPalette[i %
+                                        categoryTintPalette.length],
+                                onTap: () =>
+                                    _openPopularService(context, service),
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                if (_isLoadingPopularServices || _popularServices.isNotEmpty)
+                  const SizedBox(height: 14),
+
+                // ── Why customers choose HelpFourU ──────────────────────────
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 17),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SectionHead(title: l10n.whyChooseHelpFourU),
+                      _Recommendation(
+                        icon: FontAwesomeIcons.circleCheck,
+                        title: l10n.verifiedProfessionalsTitle,
+                        body: l10n.verifiedProfessionalsBody,
+                      ),
+                      _Recommendation(
+                        icon: FontAwesomeIcons.solidStar,
+                        title: l10n.realRatingsTitle,
+                        body: l10n.realRatingsBody,
+                      ),
+                      _Recommendation(
+                        icon: FontAwesomeIcons.indianRupeeSign,
+                        title: l10n.transparentPricingTitle,
+                        body: l10n.transparentPricingBody,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // ── Browse providers CTA ─────────────────────────────────────
+                // There is no "top rated near you" endpoint yet (no geo-matching
+                // on the backend), so rather than ship fake provider names/data
+                // this section is a simple CTA into the full providers list.
+                // Styled with the app's signature brand gradient (rather than a
+                // plain white card like the rest of Home) so it reads as its own
+                // distinct "browse everything" entry point, not just another
+                // list item.
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 17),
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(16),
+                    child: InkWell(
+                      onTap: () => _openProviders(context),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          gradient: AppGradients.brand,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x332563EB),
+                              blurRadius: 16,
+                              offset: Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 46,
+                              height: 46,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                              child: const FaIcon(
+                                FontAwesomeIcons.userGroup,
+                                size: 19,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    l10n.browseAllProviders,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    l10n.browseProvidersBody,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.white.withValues(
+                                        alpha: 0.85,
+                                      ),
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              width: 28,
+                              height: 28,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.18),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const FaIcon(
+                                FontAwesomeIcons.chevronRight,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ),
-                  if (_isLoadingCategories)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else if (_categories.isEmpty)
-                    EmptyStateCard(
-                      title: l10n.noCategoriesFound,
-                      padding: const EdgeInsets.symmetric(vertical: 24),
-                    )
-                  else
-                    Builder(
-                      builder: (context) {
-                        final showMoreTile =
-                            _categories.length > _maxVisibleCategories;
-                        final visibleCount = showMoreTile
-                            ? _maxVisibleCategories
-                            : _categories.length;
-                        final itemCount = visibleCount + (showMoreTile ? 1 : 0);
-                        return GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: itemCount,
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 4,
-                                mainAxisSpacing: 6,
-                                crossAxisSpacing: 9,
-                                childAspectRatio: 0.95,
-                              ),
-                          itemBuilder: (_, i) {
-                            if (showMoreTile && i == visibleCount) {
-                              return CategoryTile(
-                                label: l10n.moreServices,
-                                tint: const Color(0xFFEFF2F6),
-                                iconWidget: const Icon(
-                                  Icons.grid_view_rounded,
-                                  size: 20,
-                                  color: AppColors.muted,
-                                ),
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => AllCategoriesScreen(
-                                      categories: _categories,
-                                      onCategoryTap: (cat) =>
-                                          _openCategory(context, cat),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }
-                            final cat = _categories[i];
-                            return CategoryTile(
-                              iconUrl: cat.image,
-                              localIconAsset: localCategoryIconFor(
-                                cat.categoryName,
-                              ),
-                              label: cat.categoryName,
-                              tint:
-                                  categoryTintPalette[i %
-                                      categoryTintPalette.length],
-                              onTap: () => _openCategory(context, cat),
-                            );
-                          },
-                        );
-                      },
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // ── Special offer banner ────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 17),
-              child: _homeData?.homeBanner != null
-                  ? HomeBannerCard(
-                      banner: _homeData!.homeBanner!,
-                      onTap: () =>
-                          _openHomeImage(context, _homeData!.homeBanner!),
-                    )
-                  : _SpecialOfferBanner(onTap: () => _openProviders(context)),
-            ),
-            const SizedBox(height: 20),
-
-            // ── Popular Services ─────────────────────────────────────────
-            if (_isLoadingPopularServices || _popularServices.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 17),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SectionHead(title: l10n.popularServices),
-                    if (_isLoadingPopularServices)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 24),
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    else
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: _popularServices.length,
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 4,
-                              mainAxisSpacing: 6,
-                              crossAxisSpacing: 9,
-                              childAspectRatio: 0.95,
-                            ),
-                        itemBuilder: (_, i) {
-                          final service = _popularServices[i];
-                          return CategoryTile(
-                            iconUrl: service.image,
-                            localIconAsset: localCategoryIconFor(
-                              service.categoryName,
-                            ),
-                            label: service.categoryName,
-                            tint:
-                                categoryTintPalette[i %
-                                    categoryTintPalette.length],
-                            onTap: () => _openPopularService(context, service),
-                          );
-                        },
-                      ),
-                  ],
                 ),
-              ),
-            if (_isLoadingPopularServices || _popularServices.isNotEmpty)
-              const SizedBox(height: 14),
+                const SizedBox(height: 8),
 
-            // ── Why customers choose HelpFourU ──────────────────────────
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 17),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SectionHead(title: l10n.whyChooseHelpFourU),
-                  _Recommendation(
-                    icon: FontAwesomeIcons.circleCheck,
-                    title: l10n.verifiedProfessionalsTitle,
-                    body: l10n.verifiedProfessionalsBody,
-                  ),
-                  _Recommendation(
-                    icon: FontAwesomeIcons.solidStar,
-                    title: l10n.realRatingsTitle,
-                    body: l10n.realRatingsBody,
-                  ),
-                  _Recommendation(
-                    icon: FontAwesomeIcons.indianRupeeSign,
-                    title: l10n.transparentPricingTitle,
-                    body: l10n.transparentPricingBody,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // ── Browse providers CTA ─────────────────────────────────────
-            // There is no "top rated near you" endpoint yet (no geo-matching
-            // on the backend), so rather than ship fake provider names/data
-            // this section is a simple CTA into the full providers list.
-            // Styled with the app's signature brand gradient (rather than a
-            // plain white card like the rest of Home) so it reads as its own
-            // distinct "browse everything" entry point, not just another
-            // list item.
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 17),
-              child: Material(
-                color: Colors.transparent,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  onTap: () => _openProviders(context),
-                  borderRadius: BorderRadius.circular(16),
+                // ── Bidding banner ──────────────────────────────────────────
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(17, 0, 17, 20),
                   child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      gradient: AppGradients.brand,
+                      gradient: AppGradients.banner,
                       borderRadius: BorderRadius.circular(16),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x332563EB),
-                          blurRadius: 16,
-                          offset: Offset(0, 8),
-                        ),
-                      ],
                     ),
                     child: Row(
                       children: [
-                        Container(
-                          width: 46,
-                          height: 46,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                          child: const FaIcon(
-                            FontAwesomeIcons.userGroup,
-                            size: 19,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                l10n.browseAllProviders,
+                                l10n.cantFindProfessional,
                                 style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
                                   color: Colors.white,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
-                              const SizedBox(height: 3),
+                              const SizedBox(height: 5),
                               Text(
-                                l10n.browseProvidersBody,
-                                style: TextStyle(
+                                l10n.publishRequirementBanner,
+                                style: const TextStyle(
+                                  color: Color(0xD9FFFFFF),
                                   fontSize: 11,
-                                  color: Colors.white.withValues(alpha: 0.85),
-                                  height: 1.35,
+                                  height: 1.4,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        Container(
-                          width: 28,
-                          height: 28,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.18),
-                            shape: BoxShape.circle,
+                        const SizedBox(width: 10),
+                        ElevatedButton(
+                          onPressed: () => AppShell.goToTab(context, 2),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: AppColors.blueDark,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
                           ),
-                          child: const FaIcon(
-                            FontAwesomeIcons.chevronRight,
-                            size: 12,
-                            color: Colors.white,
+                          child: Text(
+                            l10n.startBidding,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 8),
 
-            // ── Bidding banner ──────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(17, 0, 17, 20),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: AppGradients.banner,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.cantFindProfessional,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            l10n.publishRequirementBanner,
-                            style: const TextStyle(
-                              color: Color(0xD9FFFFFF),
-                              fontSize: 11,
-                              height: 1.4,
-                            ),
-                          ),
-                        ],
-                      ),
+                // ── Gallery ──────────────────────────────────────────────────
+                if ((_homeData?.gallery.isNotEmpty ?? false))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(17, 0, 17, 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SectionHead(title: l10n.gallery),
+                        HomeGalleryGrid(
+                          images: _homeData!.gallery,
+                          onTap: (image) => _openHomeImage(context, image),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    ElevatedButton(
-                      onPressed: () => AppShell.goToTab(context, 2),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: AppColors.blueDark,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                      ),
-                      child: Text(
-                        l10n.startBidding,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
+              ],
             ),
-
-            // ── Gallery ──────────────────────────────────────────────────
-            if ((_homeData?.gallery.isNotEmpty ?? false))
-              Padding(
-                padding: const EdgeInsets.fromLTRB(17, 0, 17, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SectionHead(title: l10n.gallery),
-                    HomeGalleryGrid(
-                      images: _homeData!.gallery,
-                      onTap: (image) => _openHomeImage(context, image),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _Header(
+              solid: _headerSolid,
+              user: _currentUser,
+              address: displayAddress,
+              onTapSearch: () => _openSearch(context),
+              onTapLocation: () async {
+                await showLocationPickerSheet(context);
+                if (mounted) _loadCurrentAddress();
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -868,18 +995,16 @@ void _openHomeImage(BuildContext context, HomeImage image) {
 
 class _Header extends StatelessWidget {
   const _Header({
+    this.solid = false,
     this.user,
     this.address,
-    this.sliders = const [],
-    this.isLoadingSliders = false,
     this.onTapSearch,
     this.onTapLocation,
   });
 
+  final bool solid;
   final CurrentUser? user;
   final String? address;
-  final List<HomeImage> sliders;
-  final bool isLoadingSliders;
   final VoidCallback? onTapSearch;
 
   /// Opens the Blinkit-style location picker (current location + saved
@@ -889,11 +1014,14 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: AppGradients.hero,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
-      ),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      decoration: solid
+          ? const BoxDecoration(
+              gradient: AppGradients.hero,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+            )
+          : null,
       child: SafeArea(
         bottom: false,
         child: Padding(
@@ -923,7 +1051,15 @@ class _Header extends StatelessWidget {
                                   l10n.yourLocation,
                                   style: const TextStyle(
                                     fontSize: 10.5,
-                                    color: Color(0xD9FFFFFF),
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                    shadows: [
+                                      Shadow(
+                                        color: Color(0x99000000),
+                                        blurRadius: 8,
+                                        offset: Offset(0, 1),
+                                      ),
+                                    ],
                                   ),
                                 ),
                                 Row(
@@ -937,6 +1073,13 @@ class _Header extends StatelessWidget {
                                           fontSize: 13.5,
                                           fontWeight: FontWeight.w800,
                                           color: Colors.white,
+                                          shadows: [
+                                            Shadow(
+                                              color: Color(0x99000000),
+                                              blurRadius: 8,
+                                              offset: Offset(0, 1),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ),
@@ -961,15 +1104,21 @@ class _Header extends StatelessWidget {
                       width: 38,
                       height: 38,
                       margin: const EdgeInsets.only(left: 8),
-                      alignment: Alignment.center,
+                      clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
-                        color: const Color(0x24FFFFFF),
+                        color: const Color(0x33FFFFFF),
                         borderRadius: BorderRadius.circular(11),
+                        border: Border.all(color: Colors.white54),
                       ),
-                      child: const Icon(
-                        Icons.notifications_none_rounded,
-                        size: 19,
-                        color: Colors.white,
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                        child: const Center(
+                          child: Icon(
+                            Icons.notifications_none_rounded,
+                            size: 19,
+                            color: Colors.white,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1012,75 +1161,109 @@ class _Header extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-
-              // Search bar (visual, matching the prototype's static field).
-              Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                child: InkWell(
-                  onTap: onTapSearch,
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 14,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x14000000),
-                          blurRadius: 14,
-                          offset: Offset(0, 6),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.search,
-                          size: 19,
-                          color: Color(0xFF8391A3),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: AnimatedSearchHint(
-                            hints: [
-                              l10n.searchHintCategory,
-                              l10n.searchHintSubCategory,
-                              l10n.searchHintAcInstallation,
-                              l10n.searchHintCarpenter,
-                            ],
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFF8391A3),
+              // Search bar collapses away once the header is solid (scrolled).
+              AnimatedSize(
+                duration: const Duration(milliseconds: 250),
+                alignment: Alignment.topCenter,
+                child: solid
+                    ? const SizedBox(width: double.infinity)
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                            child: Material(
+                              color: const Color(0x33FFFFFF),
+                              borderRadius: BorderRadius.circular(14),
+                              child: InkWell(
+                                onTap: onTapSearch,
+                                borderRadius: BorderRadius.circular(14),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 14,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: Colors.white70),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.search,
+                                        size: 19,
+                                        color: Colors.white70,
+                                      ),
+                                      const SizedBox(width: 9),
+                                      Expanded(
+                                        child: AnimatedSearchHint(
+                                          hints: [
+                                            l10n.searchHintCategory,
+                                            l10n.searchHintSubCategory,
+                                            l10n.searchHintAcInstallation,
+                                            l10n.searchHintCarpenter,
+                                          ],
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
+                      ),
               ),
-              const SizedBox(height: 16),
-
-              // Promo slider — API-driven images, with a skeleton shown
-              // while loading, and a static fallback hero card otherwise.
-              if (isLoadingSliders)
-                const HomeSliderSkeleton()
-              else if (sliders.isNotEmpty)
-                HomeImageCarousel(
-                  slides: sliders,
-                  onTap: (slide) => _openHomeImage(context, slide),
-                )
-              else
-                _FallbackHeroCard(onTap: onTapSearch),
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+/// Full-width top banner. Sits at the very top of the dashboard list, behind
+/// the transparent [_Header].
+class _BannerArea extends StatelessWidget {
+  const _BannerArea({
+    required this.sliders,
+    required this.isLoadingSliders,
+    this.onTapSearch,
+  });
+
+  final List<HomeImage> sliders;
+  final bool isLoadingSliders;
+  final VoidCallback? onTapSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget content;
+    if (isLoadingSliders) {
+      content = const HomeSliderSkeleton();
+    } else if (sliders.isNotEmpty) {
+      content = HomeImageCarousel(
+        slides: sliders,
+        onTap: (slide) => _openHomeImage(context, slide),
+      );
+    } else {
+      // Pushed down so the card sits below the header's location + search rows.
+      content = Padding(
+        padding: EdgeInsets.fromLTRB(
+          17,
+          MediaQuery.paddingOf(context).top + 150,
+          17,
+          20,
+        ),
+        child: _FallbackHeroCard(onTap: onTapSearch),
+      );
+    }
+    return content;
   }
 }
 
@@ -1221,70 +1404,75 @@ class _QuickAction extends StatelessWidget {
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 3.5),
-        child: Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          child: InkWell(
-            onTap: onTap,
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: Material(
+            color: Colors.white,
             borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              decoration: BoxDecoration(
-                border: Border.all(color: AppColors.line),
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x0A143250),
-                    blurRadius: 12,
-                    offset: Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      FaIcon(icon, size: 16, color: AppColors.blueDark),
-                      if (badgeCount > 0)
-                        Positioned(
-                          top: -5,
-                          right: -9,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 1,
-                            ),
-                            constraints: const BoxConstraints(minWidth: 14),
-                            decoration: BoxDecoration(
-                              color: AppColors.danger,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.white),
-                            ),
-                            child: Text(
-                              badgeCount > 9 ? '9+' : '$badgeCount',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 8,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                height: 1.3,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  border: Border.all(color: AppColors.line),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x0A143250),
+                      blurRadius: 12,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        FaIcon(icon, size: 24, color: AppColors.blueDark),
+                        if (badgeCount > 0)
+                          Positioned(
+                            top: -5,
+                            right: -9,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              constraints: const BoxConstraints(minWidth: 14),
+                              decoration: BoxDecoration(
+                                color: AppColors.danger,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.white),
+                              ),
+                              child: Text(
+                                badgeCount > 9 ? '9+' : '$badgeCount',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                  height: 1.3,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF53667C),
+                      ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 5),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF53667C),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

@@ -71,14 +71,7 @@ Future<ServiceFilter?> showFilterSheet(
   return showDialog<ServiceFilter?>(
     context: context,
     barrierColor: const Color(0xCC12243B),
-    builder: (context) => _SelectionSheet<ServiceFilter>(
-      title: AppLocalizations.of(context).selectFilterTitle,
-      items: filters,
-      labelOf: (f) => f.name,
-      iconUrlOf: (f) => f.icon,
-      centered: true,
-      gridColumns: 2,
-    ),
+    builder: (context) => _FilterDialog(filters: filters),
   );
 }
 
@@ -176,12 +169,15 @@ class _SelectionSheetState<T> extends State<_SelectionSheet<T>> {
           ),
         ],
         Padding(
-          padding: EdgeInsets.fromLTRB(20, widget.centered ? 18 : 16, 12, 8),
+          padding: EdgeInsets.fromLTRB(12, widget.centered ? 18 : 16, 12, 8),
           child: Row(
             children: [
+              // Matching-width spacer keeps the title centered beside the X.
+              const SizedBox(width: 48),
               Expanded(
                 child: Text(
                   widget.title,
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
@@ -338,7 +334,7 @@ class _OptionTile extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  label,
+                  label.trim(),
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
@@ -436,7 +432,7 @@ class _GridOptionTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    label,
+                    label.trim(),
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -450,7 +446,7 @@ class _GridOptionTile extends StatelessWidget {
                   if (subtitle != null) ...[
                     const SizedBox(height: 3),
                     Text(
-                      subtitle!,
+                      subtitle!.trim(),
                       textAlign: TextAlign.center,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -463,13 +459,184 @@ class _GridOptionTile extends StatelessWidget {
                   ],
                 ],
               ),
-              Positioned(
-                top: 0,
-                right: 0,
-                child: Icon(
-                  selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                  size: 16,
-                  color: selected ? AppColors.green : const Color(0xFFC3CCD8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The filter picker popup: a rounded card with a title row, a 2-column grid
+/// of fixed-height tiles (so long and short labels line up), and a Continue
+/// button that stays disabled until a filter is picked.
+class _FilterDialog extends StatefulWidget {
+  const _FilterDialog({required this.filters});
+
+  final List<ServiceFilter> filters;
+
+  @override
+  State<_FilterDialog> createState() => _FilterDialogState();
+}
+
+class _FilterDialogState extends State<_FilterDialog> {
+  ServiceFilter? _selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      backgroundColor: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 6, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.selectFilterTitle,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close, color: AppColors.muted),
+                  splashRadius: 20,
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: GridView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              itemCount: widget.filters.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                // Fixed tile height: every box is the same size whatever the label length.
+                mainAxisExtent: 140,
+              ),
+              itemBuilder: (context, i) {
+                final filter = widget.filters[i];
+                return _FilterTile(
+                  label: filter.name.trim(),
+                  iconUrl: filter.icon,
+                  selected: _selected == filter,
+                  onTap: () => setState(() => _selected = filter),
+                );
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            child: Opacity(
+              opacity: _selected == null ? 0.5 : 1,
+              child: PrimaryButton(
+                label: l10n.continueLabel,
+                onTap: _selected == null
+                    ? null
+                    : () => Navigator.of(context).pop(_selected),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One filter option in [_FilterDialog]: icon tile on top, label centered
+/// below it, mint highlight when selected.
+class _FilterTile extends StatelessWidget {
+  const _FilterTile({
+    required this.label,
+    required this.iconUrl,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String? iconUrl;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    const fallback = FaIcon(
+      FontAwesomeIcons.sliders,
+      size: 26,
+      color: AppColors.blue,
+    );
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFFF2FBF6) : Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected ? AppColors.green : AppColors.line,
+              width: selected ? 1.5 : 1,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0F143250),
+                blurRadius: 10,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                clipBehavior: Clip.antiAlias,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.iceBlue,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: iconUrl != null && iconUrl!.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: iconUrl!,
+                        width: 64,
+                        height: 64,
+                        fit: BoxFit.cover,
+                        errorWidget: (context, url, error) => fallback,
+                      )
+                    : fallback,
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.25,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? AppColors.greenDark : AppColors.ink,
+                    ),
+                  ),
                 ),
               ),
             ],

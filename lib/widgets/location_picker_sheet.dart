@@ -20,8 +20,8 @@ import 'common.dart';
 /// NOTE: addresses are fully local/mock — see [SavedAddress] — so "Add new
 /// address" closes this sheet and opens `SavedAddressesScreen`, which itself
 /// still only surfaces a toast rather than actually creating one.
-void showLocationPickerSheet(BuildContext context) {
-  showModalBottomSheet<void>(
+Future<void> showLocationPickerSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

@@ -42,7 +42,7 @@ class _HomeSliderSkeletonState extends State<HomeSliderSkeleton>
     return Column(
       children: [
         AspectRatio(
-          aspectRatio: 16 / 8,
+          aspectRatio: 16 / 14,
           child: FadeTransition(
             opacity: _opacity,
             child: DecoratedBox(
@@ -123,7 +123,7 @@ class _HomeImageCarouselState extends State<HomeImageCarousel> {
     return Column(
       children: [
         AspectRatio(
-          aspectRatio: 16 / 8,
+          aspectRatio: 16 / 14,
           child: PageView.builder(
             controller: _controller,
             itemCount: widget.slides.length,
@@ -184,7 +184,6 @@ class _HomeImageCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: const Color(0xFFEDF1F5),
-      borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
