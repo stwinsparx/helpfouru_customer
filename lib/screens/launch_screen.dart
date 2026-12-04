@@ -60,7 +60,7 @@ class _LaunchScreenState extends State<LaunchScreen>
     });
     final prefetchFuture = DashboardPrefetch.run().timeout(
       const Duration(seconds: 5),
-      onTimeout: () {},
+      onTimeout: () => <void>[],
     );
     await Future.wait<void>([
       prefetchFuture,
