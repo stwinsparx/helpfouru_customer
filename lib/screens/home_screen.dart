@@ -5,6 +5,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import '../core/services/api_service.dart';
 import '../core/services/dashboard_prefetch.dart';
+import '../core/services/last_known_location.dart';
 import '../core/services/device_info_service.dart';
 import '../l10n/app_localizations.dart';
 import '../models/app_state.dart';
@@ -117,6 +118,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _fetchCategories();
     _fetchPopularServices();
     _loadCurrentUser();
+    // Show the last known address at once; the fresh lookup replaces it.
+    LastKnownLocation.read().then((saved) {
+      if (mounted && !_addressLoaded && saved != null) {
+        setState(() => _currentAddress = saved);
+      }
+    });
     _loadCurrentAddress();
     _fetchSavedAddresses();
     _fetchInProgressOrderCount();
@@ -382,7 +389,7 @@ class _HomeScreenState extends State<HomeScreen> {
     // Zone is GPS-based too: retry it when missing so the header can show it
     // (it's cleared when "Use current location" is picked).
     final state = AppStateScope.of(context);
-    if (state.zoneName == null) {
+    if (state.zoneName == null && state.zoneUnavailableMessage == null) {
       state.loadZone(
         coordinates: state.selectedAddress?.coordinates,
         force: true,

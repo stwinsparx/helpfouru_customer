@@ -9,7 +9,7 @@ import '../models/register_details.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import 'location_map_picker_screen.dart';
-import 'shell.dart';
+import 'launch_screen.dart';
 
 /// Shown right after every successful OTP verification, so the customer's
 /// profile is complete before they enter the app. [token] is sent as a
@@ -193,7 +193,7 @@ class _SaveProfileScreenState extends State<SaveProfileScreen> {
     await TokenStorage.saveAuthData(widget.authData);
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const AppShell()),
+      MaterialPageRoute(builder: (_) => const LaunchScreen()),
       (route) => false,
     );
   }

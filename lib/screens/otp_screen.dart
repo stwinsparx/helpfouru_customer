@@ -11,7 +11,7 @@ import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import 'save_profile_screen.dart';
-import 'shell.dart';
+import 'launch_screen.dart';
 
 /// Which identifier the OTP was sent to/is being verified against — mirrors
 /// the backend's own `login_with` field (`'mobile'`/`'email'`) on
@@ -217,7 +217,7 @@ class _OtpScreenState extends State<OtpScreen> {
       await TokenStorage.saveAuthData(resolvedAuthData);
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const AppShell()),
+        MaterialPageRoute(builder: (_) => const LaunchScreen()),
         (route) => false,
       );
       return;

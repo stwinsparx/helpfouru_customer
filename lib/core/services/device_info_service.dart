@@ -5,6 +5,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../models/picked_location.dart';
+import 'last_known_location.dart';
 
 /// Why a [DeviceInfoService.currentLocationStatus] call couldn't produce a
 /// usable fix — lets callers distinguish "ask for permission" from "turn on
@@ -127,13 +128,26 @@ class DeviceInfoService {
         DateTime.now().difference(cachedAt) < _positionCacheTtl) {
       return _cachedAddress;
     }
-    final address = await _lookupAddress();
-    if (address != null) {
-      _cachedAddress = address;
-      _cachedAddressAt = DateTime.now();
+    // Join a lookup that's already running (e.g. the launch screen's) rather
+    // than starting a second GPS fix and reverse-geocode.
+    final inFlight = _addressInFlight;
+    if (inFlight != null) return inFlight;
+    final lookup = _lookupAddress();
+    _addressInFlight = lookup;
+    try {
+      final address = await lookup;
+      if (address != null) {
+        _cachedAddress = address;
+        _cachedAddressAt = DateTime.now();
+        LastKnownLocation.write(address);
+      }
+      return address;
+    } finally {
+      _addressInFlight = null;
     }
-    return address;
   }
+
+  static Future<String?>? _addressInFlight;
 
   static Future<String?> _lookupAddress() async {
     try {
