@@ -127,7 +127,9 @@ class _ServiceSearchScreenState extends State<ServiceSearchScreen> {
           )
           .toList();
     } catch (e) {
-      debugPrint('Search sub-categories fetch error (category $categoryId): $e');
+      debugPrint(
+        'Search sub-categories fetch error (category $categoryId): $e',
+      );
       return const [];
     }
   }
@@ -312,7 +314,9 @@ class _ServiceSearchScreenState extends State<ServiceSearchScreen> {
                     ? const Center(child: CircularProgressIndicator())
                     : results.isEmpty
                     ? Center(
-                        child: EmptyStateCard(title: l10n.noCategoriesMatchSearch),
+                        child: EmptyStateCard(
+                          title: l10n.noCategoriesMatchSearch,
+                        ),
                       )
                     : ListView.separated(
                         itemCount: results.length,

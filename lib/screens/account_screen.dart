@@ -29,6 +29,13 @@ class _AccountScreenState extends State<AccountScreen> {
   void initState() {
     super.initState();
     _loadCurrentUser();
+    CurrentUser.revision.addListener(_loadCurrentUser);
+  }
+
+  @override
+  void dispose() {
+    CurrentUser.revision.removeListener(_loadCurrentUser);
+    super.dispose();
   }
 
   Future<void> _loadCurrentUser() async {

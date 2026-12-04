@@ -44,9 +44,10 @@ class ZoneService {
     coordinates ??= await DeviceInfoService.loginCoordinates();
     if (coordinates == null) return const ZoneLookupResult.none();
     try {
+      // Literal comma in the query string: Dio's queryParameters would send it
+      // as %2C. Coordinates are digits, '.', '-' and ',' only, so no escaping needed.
       final response = await _apiService.get(
-        '/customer/zone',
-        queryParameters: {'coordinates': coordinates},
+        '/customer/zone?coordinates=$coordinates',
       );
       return _parseResponse(response.statusCode, response.data);
     } on DioException catch (e) {

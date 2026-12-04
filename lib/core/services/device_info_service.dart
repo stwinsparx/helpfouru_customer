@@ -172,7 +172,8 @@ class DeviceInfoService {
     }
   }
 
-  static Future<Position?> _currentPosition() async {
+  static Future<({double latitude, double longitude})?>
+  _currentPosition() async {
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) return null;
@@ -186,16 +187,8 @@ class DeviceInfoService {
         return null;
       }
 
-      // One GPS fix per launch: the launch screen, the zone lookup and the
-      // address lookup all ask for position, so reuse a fresh fix instead of
-      // waiting on the GPS three times in a row.
-      final cachedAt = _cachedPositionAt;
-      final cached = _cachedPosition;
-      if (cached != null &&
-          cachedAt != null &&
-          DateTime.now().difference(cachedAt) < _positionCacheTtl) {
-        return cached;
-      }
+      final recent = await _recentFix();
+      if (recent != null) return recent;
 
       // shortcut: a cold GPS fix can hang with no timeout (indoors, emulator),
       // so cap it and fall back to the last known fix; upgrade to a retry loop if users still see no location.
@@ -210,11 +203,8 @@ class DeviceInfoService {
       } on TimeoutException {
         position = await Geolocator.getLastKnownPosition();
       }
-      if (position != null) {
-        _cachedPosition = position;
-        _cachedPositionAt = DateTime.now();
-      }
-      return position;
+      if (position == null) return null;
+      return _remember(position);
     } catch (_) {
       // Ignored — position is best-effort.
       return null;
@@ -237,7 +227,27 @@ class DeviceInfoService {
   /// list, so there's no accuracy tradeoff worth a multi-second wait.
   static Position? _cachedPosition;
   static DateTime? _cachedPositionAt;
-  static const _positionCacheTtl = Duration(minutes: 2);
+  static const _positionCacheTtl = Duration(minutes: 15);
+
+  /// A GPS fix from this app session (last [_positionCacheTtl]). Memory only:
+  /// a fix saved across launches can be from another place, and zone lookups
+  /// then ran for the wrong location and came back empty on relaunch.
+  static Future<({double latitude, double longitude})?> _recentFix() async {
+    final cached = _cachedPosition;
+    final cachedAt = _cachedPositionAt;
+    if (cached != null &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _positionCacheTtl) {
+      return (latitude: cached.latitude, longitude: cached.longitude);
+    }
+    return null;
+  }
+
+  static ({double latitude, double longitude}) _remember(Position position) {
+    _cachedPosition = position;
+    _cachedPositionAt = DateTime.now();
+    return (latitude: position.latitude, longitude: position.longitude);
+  }
 
   static Future<(LocationStatus, String?)> currentLocationStatus() async {
     try {
@@ -255,28 +265,31 @@ class DeviceInfoService {
         return (LocationStatus.permissionDeniedForever, null);
       }
 
-      final cachedAt = _cachedPositionAt;
-      final cached = _cachedPosition;
-      if (cached != null &&
-          cachedAt != null &&
-          DateTime.now().difference(cachedAt) < _positionCacheTtl) {
+      final recent = await _recentFix();
+      if (recent != null) {
         return (
           LocationStatus.available,
-          '${cached.latitude},${cached.longitude}',
+          '${recent.latitude},${recent.longitude}',
         );
       }
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-        ),
-      );
-      _cachedPosition = position;
-      _cachedPositionAt = DateTime.now();
-      return (
-        LocationStatus.available,
-        '${position.latitude},${position.longitude}',
-      );
+      // Same cap as _currentPosition: an uncapped cold GPS fix made the
+      // providers screen hang, and a timeout here was wrongly reported as
+      // "unavailable" (which then asks the customer to turn location on).
+      Position? position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 10),
+          ),
+        );
+      } on TimeoutException {
+        position = await Geolocator.getLastKnownPosition();
+      }
+      if (position == null) return (LocationStatus.unavailable, null);
+      final fix = _remember(position);
+      return (LocationStatus.available, '${fix.latitude},${fix.longitude}');
     } catch (_) {
       return (LocationStatus.unavailable, null);
     }

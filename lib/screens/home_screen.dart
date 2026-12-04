@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import '../core/services/api_service.dart';
-import '../core/services/dashboard_prefetch.dart';
 import '../core/services/last_known_location.dart';
 import '../core/services/device_info_service.dart';
 import '../l10n/app_localizations.dart';
@@ -97,27 +96,20 @@ class _HomeScreenState extends State<HomeScreen> {
   /// just no longer racing ahead of the zone answer.
   Future<void> _startDashboard() async {
     final state = AppStateScope.of(context);
-    if (state.zoneId == null && state.zoneUnavailableMessage == null) {
-      await state.loadZone();
-    }
-    if (!mounted) return;
+    // Unavailable zone: show the popup but still load the dashboard. The
+    // backend returns this data on pull-to-refresh even in that case.
     if (state.zoneUnavailableMessage != null) {
-      // None of the fetches below ever run in this case, so each one's
-      // own loading flag would otherwise stay stuck at its initial `true`
-      // forever — flipping them off by hand here is what turns every
-      // section's "loading…" spinner into its normal empty state instead.
-      setState(() {
-        _isLoading = false;
-        _isLoadingCategories = false;
-        _isLoadingPopularServices = false;
-      });
       _showZoneUnavailableDialog(state.zoneUnavailableMessage!);
-      return;
     }
+    // Don't wait on the zone here: the launch screen already resolved it, and
+    // waiting on a GPS fix left every section on its spinner. Zone-specific
+    // work below doesn't need it, since pull-to-refresh runs the same calls
+    // without waiting.
+    final zoneKnown = state.zoneId != null;
     _fetchHomeData();
-    _fetchCategories();
-    _fetchPopularServices();
+    _fetchZoneScopedSections(state);
     _loadCurrentUser();
+    CurrentUser.revision.addListener(_loadCurrentUser);
     // Show the last known address at once; the fresh lookup replaces it.
     LastKnownLocation.read().then((saved) {
       if (mounted && !_addressLoaded && saved != null) {
@@ -128,15 +120,27 @@ class _HomeScreenState extends State<HomeScreen> {
     _fetchSavedAddresses();
     _fetchInProgressOrderCount();
     _checkInstantAvailability();
+    // A zone lookup still running now may come back "unavailable"; handle that
+    // when it lands.
+    state.zoneLoadFuture?.then((_) {
+      if (!mounted) return;
+      if (state.zoneUnavailableMessage != null) {
+        _showZoneUnavailableDialog(state.zoneUnavailableMessage!);
+        return;
+      }
+      // These fetches started before the zone was known, so they may have come
+      // back empty. Refetch once; the refresh also retries the zone itself.
+      if (!zoneKnown) _refreshDashboard();
+    });
   }
 
-  /// One-time popup for a definitive "no zone covers this location"
-  /// answer — dismissing it just leaves Home showing its normal layout
-  /// with every data-driven section empty (see `_startDashboard`, which
-  /// flips every section's loading flag off without ever fetching
-  /// anything); there's nothing else to do until the customer's location
-  /// changes to somewhere that is covered.
+  /// One-time popup for a definitive "no zone covers this location" answer.
+  /// The dashboard still loads behind it.
+  bool _zonePopupShown = false;
+
   void _showZoneUnavailableDialog(String message) {
+    if (_zonePopupShown) return;
+    _zonePopupShown = true;
     final l10n = AppLocalizations.of(context);
     showDialog<void>(
       context: context,
@@ -326,6 +330,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    CurrentUser.revision.removeListener(_loadCurrentUser);
     _scrollController.dispose();
     super.dispose();
   }
@@ -482,17 +487,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _fetchHomeData() async {
-    final prefetched = DashboardPrefetch.home;
-    if (prefetched != null) {
-      DashboardPrefetch.home = null;
-      setState(() {
-        _homeData = prefetched;
-        _isLoading = false;
-      });
-      return;
-    }
     try {
       final response = await _apiService.get('/customer/home');
+      debugPrint(
+        'HOMEDBG home status=${response.statusCode} success=${response.data is Map ? response.data['is_success'] : '?'} mounted=$mounted',
+      );
       if (response.statusCode == 200 && response.data['is_success'] == true) {
         setState(
           () => _homeData = HomeData.fromJson(
@@ -507,18 +506,26 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _fetchCategories() async {
-    final prefetched = DashboardPrefetch.categories;
-    if (prefetched != null) {
-      DashboardPrefetch.categories = null;
-      setState(() {
-        _categories = prefetched;
-        _isLoadingCategories = false;
-      });
-      return;
+  /// Explore (categories) and popular services are zone-scoped, so they go
+  /// after the zone lookup. That wait is capped, so a slow GPS fix can't hold
+  /// them back for long.
+  Future<void> _fetchZoneScopedSections(AppState state) async {
+    final pending = state.zoneLoadFuture;
+    if (pending != null) {
+      await pending
+          .timeout(const Duration(seconds: 5), onTimeout: () {})
+          .catchError((_) {});
     }
+    if (!mounted) return;
+    await Future.wait([_fetchCategories(), _fetchPopularServices()]);
+  }
+
+  Future<void> _fetchCategories() async {
     try {
       final response = await _apiService.get('/customer/services');
+      debugPrint(
+        'HOMEDBG categories status=${response.statusCode} success=${response.data is Map ? response.data['is_success'] : '?'}',
+      );
       if (response.statusCode == 200 && response.data['is_success'] == true) {
         final data = response.data['data'] as Map<String, dynamic>;
         final categories = (data['categories'] as List<dynamic>? ?? [])
@@ -534,15 +541,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _fetchPopularServices() async {
-    final prefetched = DashboardPrefetch.popular;
-    if (prefetched != null) {
-      DashboardPrefetch.popular = null;
-      setState(() {
-        _popularServices = prefetched;
-        _isLoadingPopularServices = false;
-      });
-      return;
-    }
     try {
       final response = await _apiService.get('/customer/services/popular');
       if (response.statusCode == 200 && response.data['is_success'] == true) {
@@ -889,11 +887,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 // ── Special offer banner ────────────────────────────────────
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 17),
-                  child: _homeData?.homeBanner != null
-                      ? HomeBannerCard(
-                          banner: _homeData!.homeBanner!,
-                          onTap: () =>
-                              _openHomeImage(context, _homeData!.homeBanner!),
+                  child: (_homeData?.banners ?? const []).isNotEmpty
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: HomeImageCarousel(
+                            slides: _homeData!.banners,
+                            aspectRatio: 16 / 9,
+                            onTap: (banner) => _openHomeImage(context, banner),
+                          ),
                         )
                       : _SpecialOfferBanner(
                           onTap: () => _openProviders(context),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
 import '../core/services/device_info_service.dart';
 import '../l10n/app_localizations.dart';
@@ -519,8 +520,9 @@ class _BookingScreenState extends State<BookingScreen> {
                                           state.sub,
                                         ),
                                     style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppColors.ink,
                                     ),
                                   ),
                                   const SizedBox(height: 4),
@@ -542,11 +544,22 @@ class _BookingScreenState extends State<BookingScreen> {
                                 ],
                               ),
                             ),
-                            Text(
-                              service?.displayPrice ?? '₹${state.amount}',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.mint,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                service?.displayPrice ?? '₹${state.amount}',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppColors.greenDark,
+                                ),
                               ),
                             ),
                           ],
@@ -580,12 +593,9 @@ class _BookingScreenState extends State<BookingScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      l10n.recommendedAddons,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
+                    _SectionTitle(
+                      icon: FontAwesomeIcons.wandMagicSparkles,
+                      title: l10n.recommendedAddons,
                     ),
                     const SizedBox(height: 4),
                     for (final addOn in _addOns)
@@ -615,12 +625,9 @@ class _BookingScreenState extends State<BookingScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        l10n.additionalServicesTitle,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      _SectionTitle(
+                        icon: FontAwesomeIcons.layerGroup,
+                        title: l10n.additionalServicesTitle,
                       ),
                       const SizedBox(height: 4),
                       for (final extra in state.extraServices)
@@ -653,32 +660,38 @@ class _BookingScreenState extends State<BookingScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      l10n.selectBookingDate,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
+                    _SectionTitle(
+                      icon: FontAwesomeIcons.calendarDays,
+                      title: l10n.selectBookingDate,
                     ),
                     const SizedBox(height: 10),
                     GestureDetector(
                       onTap: _pickDate,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
+                          horizontal: 14,
+                          vertical: 14,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: const Color(0xFFF8FBFD),
                           border: Border.all(color: AppColors.line),
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.calendar_today_outlined,
-                              size: 16,
-                              color: AppColors.greenDark,
+                            Container(
+                              width: 30,
+                              height: 30,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: AppColors.mint,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: const Icon(
+                                Icons.calendar_today_outlined,
+                                size: 15,
+                                color: AppColors.greenDark,
+                              ),
                             ),
                             const SizedBox(width: 10),
                             Text(
@@ -686,7 +699,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                   ? _formatDate(state.bookingDate!)
                                   : l10n.tapToChooseDate,
                               style: TextStyle(
-                                fontSize: 13,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w700,
                                 color: state.bookingDate != null
                                     ? AppColors.ink
@@ -707,12 +720,9 @@ class _BookingScreenState extends State<BookingScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      l10n.selectBookingSlot,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
+                    _SectionTitle(
+                      icon: FontAwesomeIcons.clock,
+                      title: l10n.selectBookingSlot,
                     ),
                     const SizedBox(height: 10),
                     if (state.bookingDate == null)
@@ -852,7 +862,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 12,
                                       height: 1.15,
                                       fontWeight: selected
                                           ? FontWeight.w800
@@ -901,22 +911,52 @@ class _BookingScreenState extends State<BookingScreen> {
             AppCard(
               child: Column(
                 children: [
-                  DetailRow(
+                  _SummaryRow(
                     label: l10n.serviceLabel,
                     value: '₹${state.amount}',
                   ),
-                  DetailRow(
+                  _SummaryRow(
                     label: l10n.addonsLabel,
                     value: '₹${state.addonsTotal}',
-                    showDivider: state.extraServices.isNotEmpty,
                   ),
                   if (state.extraServices.isNotEmpty)
-                    DetailRow(
+                    _SummaryRow(
                       label: l10n.additionalServicesTitle,
                       value: '₹${state.extraServicesTotal}',
-                      showDivider: false,
                     ),
-                  TotalRow(label: l10n.totalLabel, value: '₹${state.subtotal}'),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.mint,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l10n.totalLabel,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.greenDark,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '₹${state.subtotal}',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.greenDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1287,6 +1327,77 @@ class _AddOnRow extends StatelessWidget {
                   color: added ? Colors.white : AppColors.greenDark,
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Section heading with a small icon badge, shared by the schedule cards.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.icon, required this.title});
+
+  final FaIconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Container(
+            width: 26,
+            height: 26,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.iceBlue,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: FaIcon(icon, size: 11, color: AppColors.blue),
+          ),
+          const SizedBox(width: 9),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w900,
+              color: AppColors.ink,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One line of the order summary: muted label, bold right-aligned value.
+class _SummaryRow extends StatelessWidget {
+  const _SummaryRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 13, color: AppColors.muted),
+            ),
+          ),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
             ),
           ),
         ],

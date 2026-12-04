@@ -283,9 +283,7 @@ class _PolicyHtml {
         case 'ol':
           final isOrdered = node.localName == 'ol';
           var index = 0;
-          for (final item in node.children.where(
-            (e) => e.localName == 'li',
-          )) {
+          for (final item in node.children.where((e) => e.localName == 'li')) {
             index++;
             if (item.text.trim().isEmpty) continue;
             out.add(
@@ -348,10 +346,7 @@ class _PolicyHtml {
           spans.addAll(
             _inlineSpans(
               node,
-              style.copyWith(
-                fontWeight: FontWeight.w800,
-                color: AppColors.ink,
-              ),
+              style.copyWith(fontWeight: FontWeight.w800, color: AppColors.ink),
             ),
           );
         case 'em':

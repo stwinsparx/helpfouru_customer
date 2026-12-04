@@ -1,9 +1,11 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 import '../core/services/api_service.dart';
 import '../core/services/token_storage.dart';
+import '../models/current_user.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
@@ -139,16 +141,58 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
 
   Future<void> _changePhoto() async {
     final l10n = AppLocalizations.of(context);
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _photoSheet(
+        children: [
+          _photoSheetOption(
+            icon: Icons.photo_camera_rounded,
+            label: l10n.takePhotoOption,
+            onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
+          ),
+          _photoSheetOption(
+            icon: Icons.photo_library_rounded,
+            label: l10n.chooseFromGalleryOption,
+            onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
+          ),
+        ],
+      ),
+    );
+    if (source == null || !mounted) return;
+    // Downscaled at pick time: uCrop fails on full-size camera photos (its
+    // temp "scaled_" file goes missing), and a profile photo doesn't need more.
     final picked = await _picker.pickImage(
-      source: ImageSource.gallery,
+      source: source,
+      maxWidth: 1024,
+      maxHeight: 1024,
       imageQuality: 85,
     );
     if (picked == null || !mounted) return;
+
+    // Crop straight away; cancelling the crop screen leaves the photo unchanged.
+    final cropped = await ImageCropper().cropImage(
+      sourcePath: picked.path,
+      aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
+      compressQuality: 85,
+      uiSettings: [
+        AndroidUiSettings(
+          toolbarTitle: l10n.cropPhotoTitle,
+          toolbarColor: AppColors.green,
+          toolbarWidgetColor: Colors.white,
+          lockAspectRatio: true,
+        ),
+        IOSUiSettings(title: l10n.cropPhotoTitle, aspectRatioLockEnabled: true),
+      ],
+    );
+    if (cropped == null || !mounted) return;
+    final path = cropped.path;
+
     setState(() => _isUploadingPhoto = true);
     try {
       final url = await _apiService.uploadFileTo(
         '/upload/public',
-        picked.path,
+        path,
         fileKey: 'image',
       );
       if (!mounted) return;
@@ -162,6 +206,32 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
     } finally {
       if (mounted) setState(() => _isUploadingPhoto = false);
     }
+  }
+
+  Widget _photoSheet({required List<Widget> children}) {
+    return SafeArea(
+      child: Container(
+        margin: const EdgeInsets.all(12),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: children),
+      ),
+    );
+  }
+
+  Widget _photoSheetOption({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      leading: Icon(icon, color: AppColors.blue),
+      title: Text(label),
+      onTap: onTap,
+    );
   }
 
   Future<void> _save() async {
@@ -211,6 +281,7 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
     }
     if (!mounted) return;
     setState(() => _dirty = false);
+    CurrentUser.notifyChanged();
     showAppToast(context, l10n.profileUpdatedToast);
   }
 
@@ -235,22 +306,33 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
                     Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        Container(
-                          width: 84,
-                          height: 84,
-                          alignment: Alignment.center,
-                          clipBehavior: Clip.antiAlias,
-                          decoration: const BoxDecoration(
-                            gradient: AppGradients.avatar,
-                            shape: BoxShape.circle,
-                          ),
-                          child: _currentPhotoUrl != null
-                              ? CachedNetworkImage(
-                                  imageUrl: _currentPhotoUrl!,
-                                  width: 84,
-                                  height: 84,
-                                  fit: BoxFit.cover,
-                                  errorWidget: (context, url, error) => Text(
+                        GestureDetector(
+                          onTap: _isUploadingPhoto ? null : _changePhoto,
+                          child: Container(
+                            width: 84,
+                            height: 84,
+                            alignment: Alignment.center,
+                            clipBehavior: Clip.antiAlias,
+                            decoration: const BoxDecoration(
+                              gradient: AppGradients.avatar,
+                              shape: BoxShape.circle,
+                            ),
+                            child: _currentPhotoUrl != null
+                                ? CachedNetworkImage(
+                                    imageUrl: _currentPhotoUrl!,
+                                    width: 84,
+                                    height: 84,
+                                    fit: BoxFit.cover,
+                                    errorWidget: (context, url, error) => Text(
+                                      _initials,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  )
+                                : Text(
                                     _initials,
                                     style: const TextStyle(
                                       color: Colors.white,
@@ -258,15 +340,7 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
                                       fontWeight: FontWeight.w900,
                                     ),
                                   ),
-                                )
-                              : Text(
-                                  _initials,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
+                          ),
                         ),
                         Positioned(
                           right: -2,

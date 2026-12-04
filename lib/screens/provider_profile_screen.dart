@@ -105,7 +105,7 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
 
     final provider = result.provider;
     final ratingText = provider.totalReviews > 0
-        ? '${provider.rating} ★'
+        ? '${provider.rating}'
         : l10n.noRatingsYet;
     final experienceText = provider.yearsOfExperience != null
         ? l10n.yearsExperienceValue(provider.yearsOfExperience!)
@@ -121,160 +121,123 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             MiniHeader(title: l10n.providerProfileTitle),
+            const SizedBox(height: 8),
 
-            // Gradient cover with the overlapping avatar tile.
-            SizedBox(
-              height: 130,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    height: 100,
-                    decoration: BoxDecoration(
-                      gradient: AppGradients.brand,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                  ),
-                  Positioned(
-                    left: 17,
-                    top: 62,
-                    child: Container(
-                      width: 68,
-                      height: 68,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        border: Border.all(color: Colors.white, width: 5),
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x1A000000),
-                            blurRadius: 20,
-                            offset: Offset(0, 8),
-                          ),
-                        ],
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child:
-                          provider.profileImage != null &&
-                              provider.profileImage!.isNotEmpty
-                          ? CachedNetworkImage(
-                              imageUrl: provider.profileImage!,
-                              width: 68,
-                              height: 68,
-                              fit: BoxFit.cover,
-                              errorWidget: (context, url, error) => Text(
-                                _initials,
-                                style: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppColors.blueDark,
-                                ),
-                              ),
-                            )
-                          : Text(
-                              _initials,
-                              style: const TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w900,
-                                color: AppColors.blueDark,
-                              ),
-                            ),
-                    ),
+            // Identity card: gradient band, overlapping avatar, name and stats.
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x1A143250),
+                    blurRadius: 14,
+                    offset: Offset(0, 4),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 6),
-
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Text(
-                  provider.name,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
-                if (provider.isVerifiedProvider) ...[
-                  const SizedBox(width: 8),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 5,
+                    height: 74,
+                    decoration: const BoxDecoration(
+                      gradient: AppGradients.brand,
                     ),
-                    decoration: BoxDecoration(
-                      color: AppColors.mint,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                  ),
+                  Transform.translate(
+                    offset: const Offset(0, -36),
+                    child: Column(
                       children: [
-                        const FaIcon(
-                          FontAwesomeIcons.circleCheck,
-                          size: 9,
-                          color: AppColors.greenDark,
+                        _Avatar(
+                          imageUrl: provider.profileImage,
+                          initials: _initials,
                         ),
-                        const SizedBox(width: 4),
-                        Text(
-                          l10n.verifiedBadge,
-                          style: const TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.greenDark,
+                        const SizedBox(height: 8),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Column(
+                            children: [
+                              Text(
+                                provider.name,
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              if (provider.isVerifiedProvider) ...[
+                                const SizedBox(height: 6),
+                                _VerifiedChip(label: l10n.verifiedBadge),
+                              ],
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            Row(
-              children: [
-                _Stat(value: ratingText, label: l10n.ratingLabel),
-                const SizedBox(width: 8),
-                _Stat(
-                  value: '${provider.completedJobs}+',
-                  label: l10n.jobsLabel,
-                ),
-                const SizedBox(width: 8),
-                _Stat(value: experienceText, label: l10n.experienceLabel),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            AppCard(
-              radius: 14,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.aboutProvider,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    aboutText,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                      height: 1.55,
+                  Transform.translate(
+                    offset: const Offset(0, -26),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 0),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF6F9FB),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: IntrinsicHeight(
+                          child: Row(
+                            children: [
+                              _StatCell(
+                                icon: FontAwesomeIcons.solidStar,
+                                iconColor: AppColors.star,
+                                value: ratingText,
+                                label: l10n.ratingLabel,
+                              ),
+                              const _VerticalLine(),
+                              _StatCell(
+                                icon: FontAwesomeIcons.briefcase,
+                                iconColor: AppColors.blue,
+                                value: '${provider.completedJobs}+',
+                                label: l10n.jobsLabel,
+                              ),
+                              const _VerticalLine(),
+                              _StatCell(
+                                icon: FontAwesomeIcons.award,
+                                iconColor: AppColors.purple,
+                                value: experienceText,
+                                label: l10n.experienceLabel,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
 
+            const SizedBox(height: 4),
+            _SectionCard(
+              icon: FontAwesomeIcons.circleInfo,
+              title: l10n.aboutProvider,
+              child: Text(
+                aboutText,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.muted,
+                  height: 1.55,
+                ),
+              ),
+            ),
+
             AppCard(
               radius: 14,
+              margin: const EdgeInsets.only(top: 22, bottom: 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -301,6 +264,7 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
                     for (var i = 0; i < result.services.length; i++)
                       _ServiceRow(
                         categoryName: result.services[i].serviceCategoryName,
+                        imageUrl: result.services[i].image,
                         label: result.services[i].displayLabel,
                         price: result.services[i].displayPrice ?? '—',
                         showDivider: i != result.services.length - 1,
@@ -321,35 +285,203 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label});
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.imageUrl, required this.initials});
+
+  final String? imageUrl;
+  final String initials;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Text(
+      initials,
+      style: const TextStyle(
+        fontSize: 24,
+        fontWeight: FontWeight.w900,
+        color: AppColors.blueDark,
+      ),
+    );
+    return Container(
+      width: 80,
+      height: 80,
+      alignment: Alignment.center,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        gradient: AppGradients.providerAvatar,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white, width: 4),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x26143250),
+            blurRadius: 14,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: imageUrl != null && imageUrl!.isNotEmpty
+          ? CachedNetworkImage(
+              imageUrl: imageUrl!,
+              width: 80,
+              height: 80,
+              fit: BoxFit.cover,
+              errorWidget: (context, url, error) => fallback,
+            )
+          : fallback,
+    );
+  }
+}
+
+class _VerifiedChip extends StatelessWidget {
+  const _VerifiedChip({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.mint,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const FaIcon(
+            FontAwesomeIcons.circleCheck,
+            size: 10,
+            color: AppColors.greenDark,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              color: AppColors.greenDark,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatCell extends StatelessWidget {
+  const _StatCell({
+    required this.icon,
+    required this.iconColor,
+    required this.value,
+    required this.label,
+  });
+
+  final FaIconData icon;
+  final Color iconColor;
   final String value;
   final String label;
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: AppColors.line),
-          borderRadius: BorderRadius.circular(12),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
         child: Column(
           children: [
+            FaIcon(icon, size: 14, color: iconColor),
+            const SizedBox(height: 6),
             Text(
               value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+                color: AppColors.ink,
+              ),
             ),
             const SizedBox(height: 2),
             Text(
               label,
+              textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _VerticalLine extends StatelessWidget {
+  const _VerticalLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      color: AppColors.line,
+    );
+  }
+}
+
+/// White section card with a small icon + title header.
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({
+    required this.icon,
+    required this.title,
+    required this.child,
+  });
+
+  final FaIconData icon;
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14143250),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.iceBlue,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: FaIcon(icon, size: 12, color: AppColors.blue),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.ink,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          child,
+        ],
       ),
     );
   }
@@ -360,6 +492,7 @@ class _Stat extends StatelessWidget {
 class _ServiceRow extends StatelessWidget {
   const _ServiceRow({
     this.categoryName,
+    this.imageUrl,
     required this.label,
     required this.price,
     required this.showDivider,
@@ -370,16 +503,26 @@ class _ServiceRow extends StatelessWidget {
   /// Services grid and the orders list use, so a service's category reads
   /// consistently across the app instead of as a bare text label here.
   final String? categoryName;
+  final String? imageUrl;
   final String label;
   final String price;
   final bool showDivider;
   final VoidCallback onAddToCart;
 
+  Widget _fallbackIcon() => SizedBox(
+    width: 26,
+    height: 26,
+    child: SvgPicture.asset(
+      localCategoryIconFor(categoryName ?? ''),
+      fit: BoxFit.contain,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 9),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
         border: showDivider
             ? const Border(bottom: BorderSide(color: Color(0xFFEEF2F5)))
@@ -388,63 +531,84 @@ class _ServiceRow extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 30,
-            height: 30,
+            width: 54,
+            height: 54,
             alignment: Alignment.center,
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: AppColors.mint,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(14),
             ),
-            child: SizedBox(
-              width: 16,
-              height: 16,
-              child: SvgPicture.asset(
-                localCategoryIconFor(categoryName ?? ''),
-                fit: BoxFit.contain,
-              ),
-            ),
+            child: imageUrl != null && imageUrl!.isNotEmpty
+                ? CachedNetworkImage(
+                    imageUrl: imageUrl!,
+                    width: 54,
+                    height: 54,
+                    fit: BoxFit.cover,
+                    errorWidget: (context, url, error) => _fallbackIcon(),
+                  )
+                : _fallbackIcon(),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                height: 1.25,
+                color: AppColors.ink,
+              ),
             ),
           ),
           const SizedBox(width: 8),
-          Text(
-            price,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Tooltip(
-            message: l10n.addToCart,
-            child: Material(
-              color: const Color(0xFFE6F7EF),
-              borderRadius: BorderRadius.circular(8),
-              child: InkWell(
-                onTap: onAddToCart,
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: AppColors.mintBorder),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const FaIcon(
-                    FontAwesomeIcons.cartPlus,
-                    size: 12,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.mint,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  price,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
                     color: AppColors.greenDark,
                   ),
                 ),
               ),
-            ),
+              const SizedBox(height: 6),
+              Tooltip(
+                message: l10n.addToCart,
+                child: Material(
+                  color: AppColors.green,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    onTap: onAddToCart,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: 36,
+                      height: 34,
+                      alignment: Alignment.center,
+                      child: const FaIcon(
+                        FontAwesomeIcons.cartPlus,
+                        size: 14,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

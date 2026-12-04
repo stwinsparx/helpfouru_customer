@@ -6,6 +6,12 @@ import '../core/services/token_storage.dart';
 /// [TokenStorage] after a successful login/onboarding, refreshed from
 /// `GET /auth/me` on every [load] when the network is reachable.
 class CurrentUser {
+  /// Bumped by [notifyChanged] after the profile is saved, so every screen
+  /// showing the avatar or name (Home header, Account) reloads it.
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  static void notifyChanged() => revision.value++;
+
   const CurrentUser({
     required this.name,
     required this.email,

@@ -192,9 +192,7 @@ class _EmergencyContactRow extends StatelessWidget {
             shape: const CircleBorder(),
             child: InkWell(
               customBorder: const CircleBorder(),
-              onTap: contact.phone.isEmpty
-                  ? null
-                  : () => _onCallTap(context),
+              onTap: contact.phone.isEmpty ? null : () => _onCallTap(context),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: FaIcon(

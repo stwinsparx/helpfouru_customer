@@ -75,10 +75,16 @@ class _HomeSliderSkeletonState extends State<HomeSliderSkeleton>
 
 /// Auto-advancing, swipeable image carousel for API-driven home sliders.
 class HomeImageCarousel extends StatefulWidget {
-  const HomeImageCarousel({super.key, required this.slides, this.onTap});
+  const HomeImageCarousel({
+    super.key,
+    required this.slides,
+    this.onTap,
+    this.aspectRatio = 16 / 14,
+  });
 
   final List<HomeImage> slides;
   final ValueChanged<HomeImage>? onTap;
+  final double aspectRatio;
 
   @override
   State<HomeImageCarousel> createState() => _HomeImageCarouselState();
@@ -123,7 +129,7 @@ class _HomeImageCarouselState extends State<HomeImageCarousel> {
     return Column(
       children: [
         AspectRatio(
-          aspectRatio: 16 / 14,
+          aspectRatio: widget.aspectRatio,
           child: PageView.builder(
             controller: _controller,
             itemCount: widget.slides.length,

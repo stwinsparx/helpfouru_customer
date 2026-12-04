@@ -291,9 +291,9 @@ class ProviderDetail {
     // Observed sent as a decimal-formatted string (e.g. `"1.0"`) rather than
     // a bare int — a raw `as int?` cast throws on that shape, which was
     // silently failing this whole profile fetch.
-    yearsOfExperience: num
-        .tryParse(json['years_of_experience']?.toString() ?? '')
-        ?.round(),
+    yearsOfExperience: num.tryParse(
+      json['years_of_experience']?.toString() ?? '',
+    )?.round(),
   );
 }
 
@@ -310,6 +310,7 @@ class ProviderService {
     this.serviceOfferPrice,
     this.warranty,
     this.additionalDetail,
+    this.image,
   });
 
   final int id;
@@ -321,6 +322,9 @@ class ProviderService {
   final String? serviceOfferPrice;
   final int? warranty;
   final String? additionalDetail;
+
+  /// The service's own photo from the API, when it sends one.
+  final String? image;
 
   /// `service_category_name` plus ` / service_sub_category_name` when the
   /// sub-category fields are present.
@@ -350,7 +354,21 @@ class ProviderService {
         serviceOfferPrice: json['service_offer_price']?.toString(),
         warranty: json['warranty'] as int?,
         additionalDetail: json['additional_detail'] as String?,
+        image: _firstImage(json, const [
+          'service_sub_category_image',
+          'service_category_image',
+          'service_image',
+          'image',
+        ]),
       );
+
+  static String? _firstImage(Map<String, dynamic> json, List<String> keys) {
+    for (final key in keys) {
+      final value = json[key];
+      if (value is String && value.isNotEmpty) return value;
+    }
+    return null;
+  }
 }
 
 /// A single booking-eligible service, as returned by the `service` object of

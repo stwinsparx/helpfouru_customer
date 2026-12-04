@@ -1,6 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import '../core/services/dashboard_prefetch.dart';
 import '../core/services/device_info_service.dart';
 import '../l10n/app_localizations.dart';
 import '../models/app_state.dart';
@@ -41,10 +39,11 @@ class _LaunchScreenState extends State<LaunchScreen>
   }
 
   Future<void> _start() async {
-    // Resolves the zone too, so the dashboard header opens already showing
-    // it. Each load is capped so a slow GPS fix or API never keeps this up.
+    // Location and zone resolve in the background only for the header card.
+    // The dashboard loads its own data when it opens, so nothing here waits on
+    // them.
     final state = AppStateScope.of(context);
-    final zoneFuture = state
+    state
         .loadZone(force: true)
         .timeout(const Duration(seconds: 5), onTimeout: () {})
         .then((_) {
@@ -52,41 +51,13 @@ class _LaunchScreenState extends State<LaunchScreen>
             setState(() => _zoneName = state.zoneName);
           }
         });
-    final addressFuture = DeviceInfoService.currentAddress()
+    DeviceInfoService.currentAddress()
         .timeout(const Duration(seconds: 4), onTimeout: () => null)
-        .catchError((_) => null);
-    addressFuture.then((address) {
-      if (mounted && address != null) setState(() => _address = address);
-    });
-    final prefetchFuture = DashboardPrefetch.run().timeout(
-      const Duration(seconds: 5),
-      onTimeout: () => <void>[],
-    );
-    await Future.wait<void>([
-      prefetchFuture,
-      zoneFuture,
-      addressFuture,
-      Future<void>.delayed(const Duration(milliseconds: 2200)),
-    ]);
-    if (!mounted) return;
-
-    // Images are decoded into the same cache the dashboard reads from, so
-    // the banner, categories and popular icons appear without a second load.
-    final urls = <String?>{
-      ...?DashboardPrefetch.home?.homeSliders.map((e) => e.image),
-      DashboardPrefetch.home?.homeBanner?.image,
-      ...?DashboardPrefetch.home?.gallery.map((e) => e.image),
-      ...?DashboardPrefetch.categories?.map((e) => e.image),
-      ...?DashboardPrefetch.popular?.map((e) => e.image),
-    };
-    await Future.wait<void>([
-      for (final url in urls)
-        if (url != null && url.isNotEmpty)
-          precacheImage(
-            CachedNetworkImageProvider(url),
-            context,
-          ).catchError((_) {}),
-    ]).timeout(const Duration(seconds: 4), onTimeout: () => <void>[]);
+        .catchError((_) => null)
+        .then((address) {
+          if (mounted && address != null) setState(() => _address = address);
+        });
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
     if (!mounted) return;
 
     Navigator.of(context).pushReplacement(
@@ -244,16 +215,12 @@ class _LaunchScreenState extends State<LaunchScreen>
                         ),
                 ),
                 const Spacer(),
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 40),
-                  child: Text(
-                    'HelpFourU',
-                    style: TextStyle(
-                      color: Color(0xB3FFFFFF),
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
-                    ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 40),
+                  child: Image.asset(
+                    'assets/splash.png',
+                    width: 180,
+                    fit: BoxFit.contain,
                   ),
                 ),
               ],

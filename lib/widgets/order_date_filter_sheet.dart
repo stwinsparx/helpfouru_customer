@@ -17,11 +17,7 @@ enum OrderDateFilter {
   ///
   /// [customStart]/[customEnd] are only consulted for [custom], and are
   /// compared inclusively on both ends by day, not by timestamp.
-  bool matches(
-    DateTime? date, {
-    DateTime? customStart,
-    DateTime? customEnd,
-  }) {
+  bool matches(DateTime? date, {DateTime? customStart, DateTime? customEnd}) {
     if (this == OrderDateFilter.any) return true;
     if (date == null) return false;
     // The API sends these as UTC, so the date has to be moved into the

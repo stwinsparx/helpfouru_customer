@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/services.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import '../core/services/api_service.dart';
 import '../core/services/device_info_service.dart';
@@ -61,12 +63,26 @@ class _PaymentScreenState extends State<PaymentScreen> {
     // own doc. Posting it guarantees the first build (and so
     // didChangeDependencies) has already run by the time it fires.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _fetchPlatformFee();
+      if (mounted) {
+        _playBeep();
+        _fetchPlatformFee();
+      }
     });
+  }
+
+  final AudioPlayer _beepPlayer = AudioPlayer();
+
+  Future<void> _playBeep() async {
+    try {
+      await _beepPlayer.play(AssetSource('sounds/beep.wav'));
+    } catch (e) {
+      debugPrint('Beep sound error: $e');
+    }
   }
 
   @override
   void dispose() {
+    _beepPlayer.dispose();
     _razorpay?.dispose();
     super.dispose();
   }
@@ -447,107 +463,220 @@ class _PaymentScreenState extends State<PaymentScreen> {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final l10n = AppLocalizations.of(context);
+    // Fee and GST are only known once the platform-fee request resolves.
+    final feesReady = !_isLoadingPlatformFee && state.platformFee != null;
+    final taxesText = _isLoadingPlatformFee
+        ? l10n.loadingEllipsis
+        : (feesReady ? '₹${state.payable - state.subtotal}' : '—');
 
     return Scaffold(
       backgroundColor: AppColors.screenBg,
+      bottomNavigationBar: Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: AppColors.line)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ShineSweep(
+                borderRadius: 14,
+                child: PrimaryButton(
+                  label: _isPlacingOrder
+                      ? l10n.placingOrder
+                      : l10n.payAndPlaceOrder,
+                  onTap:
+                      (_isPlacingOrder ||
+                          _isLoadingPlatformFee ||
+                          state.platformFee == null)
+                      ? null
+                      : _placeOrder,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const FaIcon(
+                    FontAwesomeIcons.lock,
+                    size: 11,
+                    color: AppColors.muted,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      l10n.securePaymentFooter,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             MiniHeader(title: l10n.securePayment),
+            const SizedBox(height: 8),
 
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.payingForLabel,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      letterSpacing: 0.5,
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w700,
-                    ),
+            // Order summary: service, provider and the service amount.
+            _FadeSlideIn(
+              child: ShineSweep(
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: AppGradients.brand,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x2A143250),
+                        blurRadius: 14,
+                        offset: Offset(0, 6),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    localizedServiceName(context, state.sub),
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.payingForLabel.toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          letterSpacing: 0.8,
+                          color: Color(0xCCFFFFFF),
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        localizedServiceName(context, state.sub),
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        l10n.providerWithSlot(
+                          state.bookingProviderName?.isNotEmpty == true
+                              ? state.bookingProviderName!
+                              : l10n.serviceProviderName,
+                          state.slot,
+                        ),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xE6FFFFFF),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                l10n.payableLabel,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            _CountUpAmount(
+                              amount: feesReady ? state.payable : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    l10n.providerWithSlot(
-                      state.bookingProviderName?.isNotEmpty == true
-                          ? state.bookingProviderName!
-                          : l10n.serviceProviderName,
-                      state.slot,
-                    ),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                  TotalRow(
-                    label: l10n.payableLabel,
-                    value: '₹${state.subtotal}',
-                  ),
-                ],
+                ),
               ),
             ),
 
+            // Payment method.
             AppCard(
+              margin: const EdgeInsets.only(top: 12, bottom: 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     l10n.paymentMethod,
                     style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.ink,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 10),
                   Container(
-                    margin: const EdgeInsets.only(top: 8),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 11,
+                      vertical: 12,
                     ),
                     decoration: BoxDecoration(
                       border: Border.all(color: AppColors.mintBorder),
                       color: const Color(0xFFF5FCF8),
-                      borderRadius: BorderRadius.circular(11),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
                       children: [
-                        const FaIcon(
-                          FontAwesomeIcons.circleCheck,
-                          size: 16,
-                          color: AppColors.green,
+                        Container(
+                          width: 34,
+                          height: 34,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: AppColors.mint,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const FaIcon(
+                            FontAwesomeIcons.circleCheck,
+                            size: 16,
+                            color: AppColors.green,
+                          ),
                         ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.paymentMethodRazorpay,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.paymentMethodRazorpay,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              l10n.paymentMethodRazorpaySub,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.muted,
+                              const SizedBox(height: 2),
+                              Text(
+                                l10n.paymentMethodRazorpaySub,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.muted,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -556,54 +685,48 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
             ),
 
+            // Bill details.
             AppCard(
+              margin: const EdgeInsets.only(top: 12, bottom: 0),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  DetailRow(
+                  Text(
+                    l10n.totalLabel,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _BillRow(
                     label: l10n.serviceAmountLabel,
                     value: '₹${state.amount}',
                   ),
-                  DetailRow(
+                  _BillRow(
                     label: l10n.addonsLabel,
                     value: '₹${state.addonsTotal}',
                   ),
-                  _PlatformFeeRow(
-                    label: l10n.platformFeeLabel,
-                    isInstant: state.bookingType == BookingType.instant,
+                  _BillRow(
+                    label: l10n.taxesAndFeesLabel,
+                    value: taxesText,
+                    showInstantPill: state.bookingType == BookingType.instant,
                     instantLabel: l10n.orderTypeInstant,
-                    value: _isLoadingPlatformFee
-                        ? l10n.loadingEllipsis
-                        : (state.platformFee != null
-                              ? '₹${state.platformFee}'
-                              : '—'),
                   ),
-                  if (!_isLoadingPlatformFee)
-                    // Each applicable slab (e.g. SGST + CGST) gets its own
-                    // row rather than one combined "GST" line, so the
-                    // customer can see exactly which taxes make up the
-                    // total — see AppState.applicableGstRates.
-                    for (final rate in state.applicableGstRates)
-                      DetailRow(
-                        label: l10n.gstLabel(
-                          rate.taxName,
-                          rate.taxPercent.toString(),
-                        ),
-                        value: '₹${rate.amountFor(state.subtotal)}',
-                      ),
-                  TotalRow(label: l10n.totalLabel, value: '₹${state.payable}'),
                 ],
               ),
             ),
             if (_platformFeeError != null)
               Padding(
-                padding: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.only(top: 8),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(
                         _platformFeeError!,
                         style: const TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           color: AppColors.danger,
                         ),
                       ),
@@ -613,7 +736,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       child: Text(
                         l10n.retryLabel,
                         style: const TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w800,
                           color: AppColors.blue,
                         ),
@@ -622,25 +745,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   ],
                 ),
               ),
-            const SizedBox(height: 6),
-
-            PrimaryButton(
-              label: _isPlacingOrder
-                  ? l10n.placingOrder
-                  : l10n.payAndPlaceOrder,
-              onTap:
-                  (_isPlacingOrder ||
-                      _isLoadingPlatformFee ||
-                      state.platformFee == null)
-                  ? null
-                  : _placeOrder,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              l10n.securePaymentFooter,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11, color: AppColors.muted),
-            ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -648,53 +753,110 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 }
 
-/// Like `DetailRow`, but for the platform-fee line specifically — adds a
-/// small "Instant" pill next to the label when [isInstant], so the customer
-/// can see at a glance that the fee shown is the (usually higher) instant
-/// rate rather than the regular one, not just a number that silently
-/// changed from what they might remember seeing on a Schedule order.
-class _PlatformFeeRow extends StatelessWidget {
-  const _PlatformFeeRow({
+/// One line of the bill: label on the left (optionally with an "Instant"
+/// pill), value right-aligned at the end of the row.
+class _BillRow extends StatelessWidget {
+  const _BillRow({
     required this.label,
     required this.value,
-    required this.isInstant,
-    required this.instantLabel,
+    this.showInstantPill = false,
+    this.instantLabel = '',
   });
 
   final String label;
   final String value;
-  final bool isInstant;
+  final bool showInstantPill;
   final String instantLabel;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 9),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Text(
-                label,
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
-              ),
-              if (isInstant) ...[
-                const SizedBox(width: 6),
-                Pill(label: instantLabel, fontSize: 9),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+                if (showInstantPill) ...[
+                  const SizedBox(width: 6),
+                  Pill(label: instantLabel, fontSize: 9),
+                ],
               ],
-            ],
+            ),
           ),
           Text(
             value,
+            textAlign: TextAlign.end,
             style: const TextStyle(
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: FontWeight.w800,
               color: AppColors.ink,
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Fades and slides its child up once when first built, so the payable
+/// card eases in instead of appearing at once.
+class _FadeSlideIn extends StatelessWidget {
+  const _FadeSlideIn({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 550),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, (1 - t) * 18),
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// The payable amount, counting up from zero to [amount] each time it is
+/// known or changes (e.g. when the platform fee loads). Shows a dash while
+/// [amount] is null.
+class _CountUpAmount extends StatelessWidget {
+  const _CountUpAmount({required this.amount});
+
+  final num? amount;
+
+  static const _style = TextStyle(
+    fontSize: 20,
+    fontWeight: FontWeight.w900,
+    color: Colors.white,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final target = amount;
+    if (target == null) return const Text('—', style: _style);
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(target),
+      tween: Tween(begin: 0, end: target.toDouble()),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, _) => Text('₹${value.round()}', style: _style),
     );
   }
 }

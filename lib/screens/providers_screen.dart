@@ -233,23 +233,23 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
       if (!mounted) return;
     }
     try {
-      // `coordinates` is still resolved above (and still drives the
-      // location-permission UI/`_locationRequired` handling) but is no
-      // longer sent to the backend here — `zone_id` (resolved once on app
-      // launch, see `AppState.loadZone`) replaces it for filtering, so
-      // results are scoped to the customer's zone directly rather than the
-      // backend re-deriving a zone from raw lat/long on every request.
+      // Coordinates are sent too: the backend uses them for distance and the
+      // service radius (`distanceKm`, `radiusKm`), not just for zone lookup.
       final zoneId = appState.zoneId;
+      // Built as a raw query string: Dio's queryParameters would turn the
+      // coordinates' comma into %2C. Other values are plain ids/enum words.
+      final query = [
+        if (subCategoryId != null) 'sub_category_id=$subCategoryId',
+        if (filterId != null) 'filter_id=$filterId',
+        if (orderType != null)
+          'availability=${Uri.encodeQueryComponent(orderType.apiValue)}',
+        if (orderType == OrderType.instant)
+          'availability_window_minutes=$_instantWindowMinutes',
+        if (zoneId != null) 'zone_id=$zoneId',
+        if (_coordinatesForZone != null) 'coordinates=$_coordinatesForZone',
+      ].join('&');
       final response = await _apiService.get(
-        '/customer/services/${widget.categoryId}/providers',
-        queryParameters: {
-          'sub_category_id': ?subCategoryId,
-          'filter_id': ?filterId,
-          if (orderType != null) 'availability': orderType.apiValue,
-          if (orderType == OrderType.instant)
-            'availability_window_minutes': _instantWindowMinutes,
-          'zone_id': ?zoneId,
-        },
+        '/customer/services/${widget.categoryId}/providers?$query',
       );
       if (response.statusCode == 200 && response.data['is_success'] == true) {
         final result = ProvidersResult.fromJson(
@@ -260,17 +260,18 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
           // Available-now providers first, then nearest-first among the
           // rest — "who is online and in radius" sorted to the top, rather
           // than whatever order the backend happens to return.
-          providers = [...providers]..sort((a, b) {
-            if (a.isAvailableNow != b.isAvailableNow) {
-              return a.isAvailableNow ? -1 : 1;
-            }
-            final da = a.distanceKm;
-            final db = b.distanceKm;
-            if (da == null && db == null) return 0;
-            if (da == null) return 1;
-            if (db == null) return -1;
-            return da.compareTo(db);
-          });
+          providers = [...providers]
+            ..sort((a, b) {
+              if (a.isAvailableNow != b.isAvailableNow) {
+                return a.isAvailableNow ? -1 : 1;
+              }
+              final da = a.distanceKm;
+              final db = b.distanceKm;
+              if (da == null && db == null) return 0;
+              if (da == null) return 1;
+              if (db == null) return -1;
+              return da.compareTo(db);
+            });
         }
         setState(() {
           _subCategories = result.subCategories;
@@ -280,7 +281,12 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
           _radiusKm = result.radiusKm;
           if (result.locationRequired) {
             _locationStatus = fallbackLocationStatus;
-            _locationMessage = response.data['message'] as String?;
+            // GPS worked but the zone is still missing: the backend's "turn on
+            // location" wording would be wrong, so show the generic title.
+            _locationMessage =
+                fallbackLocationStatus == LocationStatus.available
+                ? null
+                : response.data['message'] as String?;
           }
         });
       }

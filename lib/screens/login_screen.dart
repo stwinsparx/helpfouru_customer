@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:smart_auth/smart_auth.dart';
 import '../core/services/api_service.dart';
 import '../core/services/device_info_service.dart';
@@ -23,6 +24,9 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   static final _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+  /// Indian mobile numbers: 10 digits, starting with 6-9.
+  static final _mobileRegex = RegExp(r'^[6-9]\d{9}$');
 
   final _apiService = ApiService();
   final _mobile = TextEditingController();
@@ -69,10 +73,12 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _continue() async {
-    final success = await _submitLogin(
-      field: 'phone',
-      value: _mobile.text.trim(),
-    );
+    final mobile = _mobile.text.trim();
+    if (!_mobileRegex.hasMatch(mobile)) {
+      showAppToast(context, AppLocalizations.of(context).enterValidMobile);
+      return;
+    }
+    final success = await _submitLogin(field: 'phone', value: mobile);
     if (!success || !mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -220,6 +226,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: TextField(
                         controller: _mobile,
                         keyboardType: TextInputType.number,
+                        // Digits only, capped at 10 so extra digits can't be typed.
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(10),
+                        ],
                         onTap: () {
                           if (_mobile.text.isEmpty) _getPhoneNumberHint();
                         },

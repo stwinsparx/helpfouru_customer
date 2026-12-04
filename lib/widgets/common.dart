@@ -970,3 +970,80 @@ class _ImagePreviewScreen extends StatelessWidget {
     );
   }
 }
+
+/// Gives its child a light sheen that sweeps across once every few seconds,
+/// so the payable card keeps a gentle, premium motion after it has entered.
+class ShineSweep extends StatefulWidget {
+  const ShineSweep({required this.child, this.borderRadius = 18});
+
+  final Widget child;
+  final double borderRadius;
+
+  @override
+  State<ShineSweep> createState() => _ShineSweepState();
+}
+
+class _ShineSweepState extends State<ShineSweep>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2800),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // The sweep runs during the first half of each cycle; the rest is a pause.
+    final sweep = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 0.5, curve: Curves.easeInOut),
+    );
+    return Stack(
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(widget.borderRadius),
+              child: AnimatedBuilder(
+                animation: sweep,
+                builder: (context, _) {
+                  final t = sweep.value;
+                  if (t == 0 || t == 1) return const SizedBox.shrink();
+                  return Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionalTranslation(
+                      translation: Offset(-1.2 + 3.6 * t, 0),
+                      child: FractionallySizedBox(
+                        widthFactor: 0.45,
+                        heightFactor: 1,
+                        child: const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                              colors: [
+                                Color(0x00FFFFFF),
+                                Color(0x40FFFFFF),
+                                Color(0x00FFFFFF),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

@@ -337,7 +337,8 @@ class OrderGstLine {
 
   factory OrderGstLine.fromJson(Map<String, dynamic> json) => OrderGstLine(
     taxName: json['tax_name']?.toString() ?? '',
-    taxAmount: (num.tryParse(json['tax_amount']?.toString() ?? '') ?? 0).round(),
+    taxAmount: (num.tryParse(json['tax_amount']?.toString() ?? '') ?? 0)
+        .round(),
   );
 }
 
@@ -430,8 +431,10 @@ class OrderDetailInfo {
 
   /// Sum of every add-on's own `item_price` — the backend has no separate
   /// "add-ons total" field, so this is derived client-side from [addOns].
-  int get addOnsTotal =>
-      addOns.fold(0, (sum, a) => sum + (num.tryParse(a.itemPrice) ?? 0).round());
+  int get addOnsTotal => addOns.fold(
+    0,
+    (sum, a) => sum + (num.tryParse(a.itemPrice) ?? 0).round(),
+  );
 
   /// The service's own price, excluding add-ons — [totalPrice] is the only
   /// price the backend sends (already inclusive of this order's own
@@ -646,7 +649,8 @@ class OrderDetailResult {
       order.platformFeeAmount +
       subOrders.fold(0, (sum, s) => sum + s.platformFeeAmount);
 
-  String get displayPlatformFeeTotal => formatPrice(platformFeeTotal.toString());
+  String get displayPlatformFeeTotal =>
+      formatPrice(platformFeeTotal.toString());
 
   /// Sum of the primary order's and every sub-order's own `gst_amount` —
   /// same "each order/sub-order carries its own" convention as
@@ -656,6 +660,11 @@ class OrderDetailResult {
       subOrders.fold(0, (sum, s) => sum + s.gstAmountValue);
 
   String get displayGstTotal => formatPrice(gstTotal.toString());
+
+  /// Platform fee plus GST, shown as one "Taxes & fees" row like the payment screen.
+  int get taxesAndFeesTotal => platformFeeTotal + gstTotal;
+
+  String get displayTaxesAndFees => formatPrice(taxesAndFeesTotal.toString());
 
   /// Every tax line across the primary order and its sub-orders, combined
   /// by [OrderGstLine.taxName] (e.g. the primary order's SGST and a

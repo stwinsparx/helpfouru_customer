@@ -4,7 +4,8 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 
-/// Reusable listing card — the prototype's `providerCard()`.
+/// Provider listing card: avatar, name and role, then highlighted stat chips
+/// for rating, jobs done and distance, with availability and price.
 class ProviderCard extends StatelessWidget {
   const ProviderCard({
     super.key,
@@ -27,27 +28,23 @@ class ProviderCard extends StatelessWidget {
   final String rating;
   final String price;
 
-  /// "Available now" / "Next: Tomorrow 10 AM" line, when known — shown as a
-  /// small dot + label under the role line. `null` omits it entirely (e.g.
-  /// the backend hasn't started sending `next_available_at` yet).
+  /// "Available now" / "Next: Tomorrow 10 AM" line, when known. `null` omits
+  /// the bar entirely.
   final String? availabilityLabel;
 
-  /// Colors [availabilityLabel] green (vs. the muted default) when the
-  /// provider has an opening within the instant window right now.
+  /// Colors [availabilityLabel] green when the provider can be booked now.
   final bool isAvailableNow;
 
-  /// Distance to the provider (e.g. "2.1 km"), when known. `null` omits the
-  /// "· X away" segment entirely rather than showing a dangling separator.
+  /// Distance to the provider (e.g. "2.1 km"). `null` drops its column.
   final String? distance;
 
   /// Jobs-done label; defaults to the localized "128 jobs" when omitted.
   final String? jobs;
 
-  /// Provider photo URL. `null` (or a failed load) falls back to an
-  /// initials avatar.
+  /// Provider photo URL. `null` (or a failed load) falls back to initials.
   final String? profileImage;
 
-  /// Whether to show the verified checkmark badge next to the name.
+  /// Whether to show the verified badge on the avatar.
   final bool isVerified;
   final VoidCallback? onViewProfile;
   final VoidCallback? onBook;
@@ -55,154 +52,219 @@ class ProviderCard extends StatelessWidget {
   String get _initials =>
       name.split(' ').where((p) => p.isNotEmpty).map((p) => p[0]).join();
 
+  /// Each word capitalised, rest lowercase: "RAHUL kUMAR" -> "Rahul Kumar".
+  String get _displayName => name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .map((w) => w[0].toUpperCase() + w.substring(1).toLowerCase())
+      .join(' ');
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final jobsLabel = jobs ?? l10n.jobsCount(128);
+    final jobsLabel = (jobs ?? l10n.jobsCount(128)).toUpperCase();
+    final ratingValue = double.tryParse(rating) ?? 0;
+    final topRated = ratingValue >= 4.5;
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(color: AppColors.line),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x21143250),
+            blurRadius: 14,
+            offset: Offset(0, 4),
+          ),
+        ],
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 50,
-                height: 50,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  gradient: AppGradients.providerAvatar,
-                  borderRadius: BorderRadius.circular(14),
+          // Identity band: avatar, name and role on a soft tint.
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFFF1FAF6), Color(0xFFEAF1FE)],
+              ),
+            ),
+            child: Row(
+              children: [
+                _Avatar(
+                  initials: _initials,
+                  imageUrl: profileImage,
+                  isVerified: isVerified,
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: profileImage != null && profileImage!.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: profileImage!,
-                        width: 50,
-                        height: 50,
-                        fit: BoxFit.cover,
-                        errorWidget: (context, url, error) => Text(
-                          _initials,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w900,
-                            color: AppColors.blueDark,
-                            fontSize: 15,
-                          ),
-                        ),
-                      )
-                    : Text(
-                        _initials,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
+                          fontSize: 16,
                           fontWeight: FontWeight.w900,
-                          color: AppColors.blueDark,
-                          fontSize: 15,
+                          color: AppColors.ink,
                         ),
                       ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
+                      const SizedBox(height: 3),
+                      if (topRated) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF4DF),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FaIcon(
+                                FontAwesomeIcons.trophy,
+                                size: 9,
+                                color: AppColors.star,
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                'TOP RATED',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.6,
+                                  color: AppColors.star,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                      if (role.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.iceBlue,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
                           child: Text(
-                            name,
+                            role,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 14,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
+                              color: AppColors.blueDark,
                             ),
                           ),
                         ),
-                        if (isVerified) ...[
-                          const SizedBox(width: 4),
-                          const FaIcon(
-                            FontAwesomeIcons.circleCheck,
-                            size: 13,
-                            color: AppColors.greenDark,
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '★ $rating · $jobsLabel',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.star,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      distance != null ? '$role · $distance away' : role,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    if (availabilityLabel != null) ...[
-                      const SizedBox(height: 3),
-                      Row(
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: isAvailableNow
-                                  ? AppColors.green
-                                  : AppColors.muted,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            availabilityLabel!,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: isAvailableNow
-                                  ? AppColors.greenDark
-                                  : AppColors.muted,
-                            ),
-                          ),
-                        ],
-                      ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                price,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
-                  color: AppColors.greenDark,
-                ),
-              ),
-            ],
+                if (price.isNotEmpty)
+                  Text(
+                    price,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.greenDark,
+                    ),
+                  ),
+              ],
+            ),
           ),
-          const SizedBox(height: 11),
-          Row(
-            children: [
-              Expanded(
-                child: _CardButton(
-                  label: l10n.viewProfile,
-                  onTap: onViewProfile,
+          // Stat strip: each figure in its own column, separated by hairlines.
+          IntrinsicHeight(
+            child: Row(
+              children: [
+                _Stat(
+                  icon: FontAwesomeIcons.solidStar,
+                  iconColor: AppColors.star,
+                  value: rating,
                 ),
+                const _Divider(),
+                _Stat(
+                  icon: FontAwesomeIcons.briefcase,
+                  iconColor: AppColors.blue,
+                  value: jobsLabel,
+                ),
+                if (distance != null) ...[
+                  const _Divider(),
+                  _Stat(
+                    icon: FontAwesomeIcons.locationDot,
+                    iconColor: AppColors.purple,
+                    value: distance!,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (availabilityLabel != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+              decoration: BoxDecoration(
+                color: isAvailableNow
+                    ? AppColors.mint
+                    : const Color(0xFFF1F4F8),
+                borderRadius: BorderRadius.circular(12),
               ),
-              const SizedBox(width: 8),
-              _CartButton(onTap: onBook, tooltip: l10n.addToCart),
-            ],
+              child: Row(
+                children: [
+                  FaIcon(
+                    isAvailableNow
+                        ? FontAwesomeIcons.solidCircleCheck
+                        : FontAwesomeIcons.clock,
+                    size: 12,
+                    color: isAvailableNow
+                        ? AppColors.greenDark
+                        : AppColors.muted,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      availabilityLabel!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: isAvailableNow
+                            ? AppColors.greenDark
+                            : AppColors.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _OutlineButton(
+                    label: l10n.viewProfile,
+                    onTap: onViewProfile,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                _CartButton(onTap: onBook, tooltip: l10n.addToCart),
+              ],
+            ),
           ),
         ],
       ),
@@ -210,8 +272,128 @@ class ProviderCard extends StatelessWidget {
   }
 }
 
-class _CardButton extends StatelessWidget {
-  const _CardButton({required this.label, this.onTap});
+class _Stat extends StatelessWidget {
+  const _Stat({
+    required this.icon,
+    required this.iconColor,
+    required this.value,
+  });
+
+  final FaIconData icon;
+  final Color iconColor;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            FaIcon(icon, size: 16, color: iconColor),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w900,
+                color: AppColors.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Divider extends StatelessWidget {
+  const _Divider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(width: 1, color: AppColors.line);
+  }
+}
+
+class _Avatar extends StatelessWidget {
+  const _Avatar({
+    required this.initials,
+    required this.imageUrl,
+    required this.isVerified,
+  });
+
+  final String initials;
+  final String? imageUrl;
+  final bool isVerified;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Text(
+      initials,
+      style: const TextStyle(
+        fontWeight: FontWeight.w900,
+        color: AppColors.blueDark,
+        fontSize: 16,
+      ),
+    );
+    return SizedBox(
+      width: 58,
+      height: 58,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: 58,
+            height: 58,
+            alignment: Alignment.center,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              gradient: AppGradients.providerAvatar,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white, width: 2),
+            ),
+            child: imageUrl != null && imageUrl!.isNotEmpty
+                ? CachedNetworkImage(
+                    imageUrl: imageUrl!,
+                    width: 58,
+                    height: 58,
+                    fit: BoxFit.cover,
+                    errorWidget: (context, url, error) => fallback,
+                  )
+                : fallback,
+          ),
+          if (isVerified)
+            Positioned(
+              right: -4,
+              bottom: -4,
+              child: Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                ),
+                child: const FaIcon(
+                  FontAwesomeIcons.solidCircleCheck,
+                  size: 18,
+                  color: AppColors.green,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OutlineButton extends StatelessWidget {
+  const _OutlineButton({required this.label, this.onTap});
   final String label;
   final VoidCallback? onTap;
 
@@ -219,21 +401,21 @@ class _CardButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.symmetric(vertical: 11),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             border: Border.all(color: AppColors.line),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
             label,
             style: const TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w800,
               color: AppColors.ink,
             ),
@@ -244,8 +426,8 @@ class _CardButton extends StatelessWidget {
   }
 }
 
-/// Compact square cart-icon button, replacing the old "Book Now" text
-/// button — tapping it opens Review & Schedule for this card's service.
+/// Filled green cart button: tapping it opens Review & Schedule for this
+/// card's service.
 class _CartButton extends StatelessWidget {
   const _CartButton({this.onTap, required this.tooltip});
   final VoidCallback? onTap;
@@ -256,23 +438,19 @@ class _CartButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: const Color(0xFFE6F7EF),
-        borderRadius: BorderRadius.circular(10),
+        color: AppColors.green,
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           child: Container(
-            width: 42,
+            width: 46,
             height: 42,
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              border: Border.all(color: AppColors.mintBorder),
-              borderRadius: BorderRadius.circular(10),
-            ),
             child: const FaIcon(
               FontAwesomeIcons.cartPlus,
-              size: 15,
-              color: AppColors.greenDark,
+              size: 16,
+              color: Colors.white,
             ),
           ),
         ),

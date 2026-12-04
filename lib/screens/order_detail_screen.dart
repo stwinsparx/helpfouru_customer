@@ -323,21 +323,23 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
-              Row(
-                children: [
-                  Expanded(child: MiniHeader(title: l10n.orderDetailTitle)),
-                  if (!order.isFinished)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _TrackOrderButton(
-                        onTap: () => showOrderTrackingSheet(context, order.id),
-                      ),
-                    ),
-                ],
+              MiniHeader(title: l10n.orderDetailTitle),
+              const SizedBox(height: 8),
+              _OrderHero(
+                order: order,
+                orderNumberText: order.orderNumber != null
+                    ? l10n.orderNumberPrefix(order.orderNumber!)
+                    : null,
               ),
+              if (!order.isFinished)
+                _TrackOrderBanner(
+                  statusLabel: order.statusLabel,
+                  onTap: () => showOrderTrackingSheet(context, order.id),
+                ),
 
               _OrderInfoCard(
                 order: order,
+                payableTotal: result.displayPayableTotal,
                 onEditAddons: order.serviceId != null && !order.isFinished
                     ? () => _editAddons(order)
                     : null,
@@ -360,8 +362,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 order: order,
                 subOrders: result.subOrders,
                 platformFeeTotal: result.platformFeeTotal,
-                displayPlatformFeeTotal: result.displayPlatformFeeTotal,
-                combinedGstBreakdown: result.combinedGstBreakdown,
+                taxesAndFeesTotal: result.taxesAndFeesTotal,
+                displayTaxesAndFees: result.displayTaxesAndFees,
                 displayPayableTotal: result.displayPayableTotal,
                 onEditSubOrderAddons: (subOrder) => _editAddons(subOrder),
               ),
@@ -413,43 +415,191 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   }
 }
 
-/// Small pill button next to the header that opens live order tracking as a
-/// bottom sheet (see [showOrderTrackingSheet]) — kept out of [MiniHeader]
-/// itself since the "Track" action only applies to this one screen.
-class _TrackOrderButton extends StatelessWidget {
-  const _TrackOrderButton({required this.onTap});
+/// Gradient hero at the top: service name, order number, status and total.
+class _OrderHero extends StatelessWidget {
+  const _OrderHero({required this.order, required this.orderNumberText});
+
+  final OrderDetailInfo order;
+  final String? orderNumberText;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        gradient: AppGradients.brand,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2A143250),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      order.displayService,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                        height: 1.2,
+                      ),
+                    ),
+                    if (orderNumberText != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        orderNumberText!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xCCFFFFFF),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  order.statusLabel,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.greenDark,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Full-width "Track order" call to action under the hero: a bright green
+/// gradient bar with a sweeping sheen, opening live tracking as a sheet.
+class _TrackOrderBanner extends StatelessWidget {
+  const _TrackOrderBanner({required this.onTap, required this.statusLabel});
 
   final VoidCallback onTap;
+  final String statusLabel;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Material(
-      color: AppColors.mint,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const FaIcon(
-                FontAwesomeIcons.locationArrow,
-                size: 11,
-                color: AppColors.greenDark,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                l10n.trackOrderTitle,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.greenDark,
-                ),
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: ShineSweep(
+        borderRadius: 16,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: AppGradients.primaryButton,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x3300A35A),
+                blurRadius: 16,
+                offset: Offset(0, 6),
               ),
             ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 15,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const FaIcon(
+                        FontAwesomeIcons.locationArrow,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.trackOrderTitle,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            ),
+                          ),
+                          if (statusLabel.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              statusLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xDDFFFFFF),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const FaIcon(
+                        FontAwesomeIcons.arrowRight,
+                        size: 12,
+                        color: AppColors.greenDark,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -462,9 +612,16 @@ class _TrackOrderButton extends StatelessWidget {
 /// get their own cards on this screen — see [_PriceSummaryCard], which
 /// folds them into a collapsible row inside the bill instead.
 class _OrderInfoCard extends StatelessWidget {
-  const _OrderInfoCard({required this.order, this.onEditAddons});
+  const _OrderInfoCard({
+    required this.order,
+    required this.payableTotal,
+    this.onEditAddons,
+  });
 
   final OrderDetailInfo order;
+
+  /// Grand total including platform fee and GST, same as the payment screen.
+  final String payableTotal;
 
   /// Opens the add-on editor for the primary order — `null` when its
   /// `service_id` isn't known, or the order has already reached a terminal
@@ -480,36 +637,40 @@ class _OrderInfoCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      order.displayService,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    if (order.orderNumber != null)
-                      Text(
-                        l10n.orderNumberPrefix(order.orderNumber!),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                  ],
+                child: Text(
+                  order.orderNumber != null
+                      ? l10n.orderNumberPrefix(order.orderNumber!)
+                      : '',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
-              _StatusPill(status: order.status, label: order.statusLabel),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.mint,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  payableTotal,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.greenDark,
+                  ),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           if (order.bookingDate != null)
             _InfoRow(label: l10n.bookingDateLabel, value: order.bookingDate!),
           if (order.bookingSlot != null)
@@ -517,11 +678,6 @@ class _OrderInfoCard extends StatelessWidget {
           _InfoRow(
             label: l10n.servicePriceLabel,
             value: order.displayServicePrice,
-          ),
-          _InfoRow(
-            label: l10n.orderTotalLabel,
-            value: order.displayPrice,
-            emphasise: true,
           ),
           const SizedBox(height: 8),
           const Divider(height: 1, color: Color(0xFFEEF2F5)),
@@ -573,8 +729,8 @@ class _PriceSummaryCard extends StatefulWidget {
     required this.order,
     required this.subOrders,
     required this.platformFeeTotal,
-    required this.displayPlatformFeeTotal,
-    required this.combinedGstBreakdown,
+    required this.taxesAndFeesTotal,
+    required this.displayTaxesAndFees,
     required this.displayPayableTotal,
     required this.onEditSubOrderAddons,
   });
@@ -582,8 +738,8 @@ class _PriceSummaryCard extends StatefulWidget {
   final OrderDetailInfo order;
   final List<OrderDetailInfo> subOrders;
   final int platformFeeTotal;
-  final String displayPlatformFeeTotal;
-  final List<OrderGstLine> combinedGstBreakdown;
+  final int taxesAndFeesTotal;
+  final String displayTaxesAndFees;
   final String displayPayableTotal;
   final void Function(OrderDetailInfo subOrder) onEditSubOrderAddons;
 
@@ -719,14 +875,11 @@ class _PriceSummaryCardState extends State<_PriceSummaryCard> {
           // whenever the order carries a `platform_fee` value at all —
           // not only when it happens to be non-zero — so it's never
           // silently missing from the bill.
-          if (widget.order.platformFee != null)
+          if (widget.taxesAndFeesTotal > 0)
             DetailRow(
-              label: l10n.platformFeeLabel,
-              value: widget.displayPlatformFeeTotal,
+              label: l10n.taxesAndFeesLabel,
+              value: widget.displayTaxesAndFees,
             ),
-          for (final line in widget.combinedGstBreakdown)
-            if (line.taxAmount > 0)
-              DetailRow(label: line.taxName, value: line.displayAmount),
           TotalRow(
             label: hasSubOrders ? l10n.grandTotalLabel : l10n.totalLabel,
             value: widget.displayPayableTotal,
@@ -1246,14 +1399,31 @@ class _InfoRow extends StatelessWidget {
             label,
             style: const TextStyle(fontSize: 12, color: AppColors.muted),
           ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: emphasise ? 14 : 12,
-              fontWeight: emphasise ? FontWeight.w900 : FontWeight.w700,
-              color: AppColors.ink,
+          if (emphasise)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.mint,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.greenDark,
+                ),
+              ),
+            )
+          else
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
             ),
-          ),
         ],
       ),
     );
