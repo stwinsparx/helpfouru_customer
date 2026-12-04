@@ -114,7 +114,28 @@ class DeviceInfoService {
   /// Returns a short, human-readable "locality, administrative area" string
   /// (e.g. "Udaipur, Rajasthan") for the device's current position, or null
   /// if location/geocoding is unavailable, denied, or fails.
+  /// Address line from the last successful lookup. The launch screen resolves
+  /// it before the dashboard opens, so the dashboard header doesn't have to
+  /// wait on a second GPS fix and reverse-geocode.
+  static String? _cachedAddress;
+  static DateTime? _cachedAddressAt;
+
   static Future<String?> currentAddress() async {
+    final cachedAt = _cachedAddressAt;
+    if (_cachedAddress != null &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _positionCacheTtl) {
+      return _cachedAddress;
+    }
+    final address = await _lookupAddress();
+    if (address != null) {
+      _cachedAddress = address;
+      _cachedAddressAt = DateTime.now();
+    }
+    return address;
+  }
+
+  static Future<String?> _lookupAddress() async {
     try {
       final position = await _currentPosition();
       if (position == null) return null;
@@ -151,18 +172,35 @@ class DeviceInfoService {
         return null;
       }
 
+      // One GPS fix per launch: the launch screen, the zone lookup and the
+      // address lookup all ask for position, so reuse a fresh fix instead of
+      // waiting on the GPS three times in a row.
+      final cachedAt = _cachedPositionAt;
+      final cached = _cachedPosition;
+      if (cached != null &&
+          cachedAt != null &&
+          DateTime.now().difference(cachedAt) < _positionCacheTtl) {
+        return cached;
+      }
+
       // shortcut: a cold GPS fix can hang with no timeout (indoors, emulator),
       // so cap it and fall back to the last known fix; upgrade to a retry loop if users still see no location.
+      Position? position;
       try {
-        return await Geolocator.getCurrentPosition(
+        position = await Geolocator.getCurrentPosition(
           locationSettings: const LocationSettings(
             accuracy: LocationAccuracy.medium,
             timeLimit: Duration(seconds: 10),
           ),
         );
       } on TimeoutException {
-        return await Geolocator.getLastKnownPosition();
+        position = await Geolocator.getLastKnownPosition();
       }
+      if (position != null) {
+        _cachedPosition = position;
+        _cachedPositionAt = DateTime.now();
+      }
+      return position;
     } catch (_) {
       // Ignored — position is best-effort.
       return null;

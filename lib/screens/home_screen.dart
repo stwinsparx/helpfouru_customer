@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import '../core/services/api_service.dart';
+import '../core/services/dashboard_prefetch.dart';
 import '../core/services/device_info_service.dart';
 import '../l10n/app_localizations.dart';
 import '../models/app_state.dart';
@@ -36,6 +37,10 @@ class _HomeScreenState extends State<HomeScreen> {
   CurrentUser? _currentUser;
   String? _currentAddress;
   bool _locationPromptShown = false;
+
+  /// False until the first address lookup completes, so the header can show a
+  /// blank instead of "Location not available" while it's still loading.
+  bool _addressLoaded = false;
 
   final ScrollController _scrollController = ScrollController();
 
@@ -227,7 +232,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadCurrentAddress() async {
     final address = await DeviceInfoService.currentAddress();
     if (!mounted) return;
-    setState(() => _currentAddress = address);
+    setState(() {
+      _currentAddress = address;
+      _addressLoaded = true;
+    });
     // Zone is GPS-based too: retry it when missing so the header can show it
     // (it's cleared when "Use current location" is picked).
     final state = AppStateScope.of(context);
@@ -324,6 +332,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _fetchHomeData() async {
+    final prefetched = DashboardPrefetch.home;
+    if (prefetched != null) {
+      DashboardPrefetch.home = null;
+      setState(() {
+        _homeData = prefetched;
+        _isLoading = false;
+      });
+      return;
+    }
     try {
       final response = await _apiService.get('/customer/home');
       if (response.statusCode == 200 && response.data['is_success'] == true) {
@@ -341,6 +358,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _fetchCategories() async {
+    final prefetched = DashboardPrefetch.categories;
+    if (prefetched != null) {
+      DashboardPrefetch.categories = null;
+      setState(() {
+        _categories = prefetched;
+        _isLoadingCategories = false;
+      });
+      return;
+    }
     try {
       final response = await _apiService.get('/customer/services');
       if (response.statusCode == 200 && response.data['is_success'] == true) {
@@ -358,6 +384,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _fetchPopularServices() async {
+    final prefetched = DashboardPrefetch.popular;
+    if (prefetched != null) {
+      DashboardPrefetch.popular = null;
+      setState(() {
+        _popularServices = prefetched;
+        _isLoadingPopularServices = false;
+      });
+      return;
+    }
     try {
       final response = await _apiService.get('/customer/services/popular');
       if (response.statusCode == 200 && response.data['is_success'] == true) {
@@ -969,7 +1004,8 @@ class _HomeScreenState extends State<HomeScreen> {
             child: _Header(
               solid: _headerSolid,
               user: _currentUser,
-              address: displayAddress,
+              // Blank (not "not available") until the lookup has finished.
+              address: displayAddress ?? (_addressLoaded ? null : ''),
               onTapSearch: () => _openSearch(context),
               onTapLocation: () async {
                 await showLocationPickerSheet(context);

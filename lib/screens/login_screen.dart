@@ -13,6 +13,10 @@ import 'otp_screen.dart';
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
+  /// True while a login screen is mounted. Lets the forced-logout and
+  /// permissions-intro paths skip pushing a second copy on top of it.
+  static bool isShowing = false;
+
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -30,22 +34,29 @@ class _LoginScreenState extends State<LoginScreen> {
   late final Future<String?> _coordinates =
       DeviceInfoService.loginCoordinates();
 
+  bool _hintRequested = false;
+
   @override
   void initState() {
     super.initState();
+    LoginScreen.isShowing = true;
     Future.delayed(const Duration(milliseconds: 500), _getPhoneNumberHint);
   }
 
   @override
   void dispose() {
+    LoginScreen.isShowing = false;
     _mobile.dispose();
     _email.dispose();
     _termsTap.dispose();
     super.dispose();
   }
 
+  /// Shows Google's phone-number picker at most once per screen. It was
+  /// also re-requested on every empty-field tap, stacking system dialogs.
   Future<void> _getPhoneNumberHint() async {
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid || _hintRequested) return;
+    _hintRequested = true;
     final smartAuth = SmartAuth.instance;
     final res = await smartAuth.requestPhoneNumberHint();
 

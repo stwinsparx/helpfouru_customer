@@ -221,6 +221,7 @@
   "openSettingsButton": "सेटिंग्स खोलें",
   "turnOnLocationButton": "लोकेशन ऑन करें",
   "chooseLocationManuallyButton": "मैन्युअली चुनें",
+  "launchFindingServices": "आपके आस-पास सेवाएँ खोज रहे हैं",
   "tryAgainButton": "फिर कोशिश करें",
   "noOrdersFound": "यहाँ अभी तक कोई ऑर्डर नहीं है।",
   "loadingProviders": "प्रोवाइडर लोड हो रहे हैं…",

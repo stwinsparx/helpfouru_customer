@@ -445,6 +445,8 @@
   "chooseLocationManuallyButton": "Choose manually",
   "@chooseLocationManuallyButton": { "description": "Location prompt button to pick an address by hand instead of GPS" },
   "tryAgainButton": "Try Again",
+  "launchFindingServices": "Finding services near you",
+  "@launchFindingServices": { "description": "Launch screen text while location and home data load" },
   "@tryAgainButton": { "description": "Generic retry button" },
   "noOrdersFound": "No orders here yet.",
   "@noOrdersFound": { "description": "Orders screen empty state" },

@@ -1,13 +1,10 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import '../core/services/token_storage.dart';
-import '../models/app_state.dart';
 import '../theme/app_theme.dart';
 import 'login_screen.dart';
 import 'onboarding_screen.dart';
 import 'permissions_intro_screen.dart';
-import 'shell.dart';
+import 'launch_screen.dart';
 
 /// Decides where the app opens:
 /// - a saved login (from a prior successful `auth/verify-otp` + profile
@@ -42,15 +39,17 @@ class _SplashScreenState extends State<SplashScreen> {
     // reads `AppState.zoneId`, it's very likely already resolved; if not,
     // those screens just proceed with no zone filter until it notifies.
     if (!mounted) return;
-    unawaited(AppStateScope.of(context).loadZone());
     final isLoggedIn = await TokenStorage.hasAuthData();
     final hasSeenOnboarding = await TokenStorage.hasSeenOnboarding();
-    final hasSeenPermissionsIntro = await TokenStorage.hasSeenPermissionsIntro();
+    final hasSeenPermissionsIntro =
+        await TokenStorage.hasSeenPermissionsIntro();
     if (!mounted) return;
+    // No zone load here: it needs GPS, which would prompt for location at
+    // launch. Home and the zone-filtered screens resolve it themselves.
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => isLoggedIn
-            ? const AppShell()
+            ? const LaunchScreen()
             : !hasSeenOnboarding
             ? const OnboardingScreen()
             : !hasSeenPermissionsIntro

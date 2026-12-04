@@ -131,9 +131,12 @@ class ApiService {
     if (_isForcingLogout) return;
     _isForcingLogout = true;
     try {
+      // Nothing to revoke without a saved session — e.g. an unauthenticated
+      // request made before login must not push a second LoginScreen.
+      if (!await TokenStorage.hasAuthData()) return;
       await TokenStorage.clearToken();
       final navigator = rootNavigatorKey.currentState;
-      if (navigator != null) {
+      if (navigator != null && !LoginScreen.isShowing) {
         navigator.pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => const LoginScreen()),
           (route) => false,
@@ -151,7 +154,7 @@ class ApiService {
     Future<Response> Function() requestFn, {
     int maxAttempts = 2,
   }) async {
-    for (var attempt = 1;; attempt++) {
+    for (var attempt = 1; ; attempt++) {
       try {
         return await requestFn();
       } on DioException catch (e) {
@@ -259,7 +262,7 @@ class ApiService {
     final fileName = filePath.split('/').last;
     const maxAttempts = 3;
 
-    for (var attempt = 1;; attempt++) {
+    for (var attempt = 1; ; attempt++) {
       try {
         // Rebuilt on every attempt: a multipart body can only be sent once.
         final formData = FormData.fromMap({

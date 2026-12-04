@@ -136,6 +136,7 @@ class _PermissionsIntroScreenState extends State<PermissionsIntroScreen>
 
   void _goToLogin() {
     TokenStorage.markPermissionsIntroSeen();
+    if (LoginScreen.isShowing) return;
     Navigator.of(
       context,
     ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginScreen()));
