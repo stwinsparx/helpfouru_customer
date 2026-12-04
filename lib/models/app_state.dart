@@ -652,6 +652,16 @@ class AppState extends ChangeNotifier {
   int? zoneId;
   String? zoneName;
 
+  /// The backend's own message when [loadZone] got a definitive "no
+  /// service zone covers this location" answer (as opposed to a
+  /// transient failure, which leaves this `null` and [zoneId] simply
+  /// unset) — see [ZoneLookupResult.unavailable]. `HomeScreen` shows this
+  /// as a blocking popup and skips its own data fetches while it's set,
+  /// since every other dashboard call assumes a real zone exists.
+  /// Cleared back to `null` by a later [loadZone] call that resolves a
+  /// real zone (e.g. the customer picks a different saved address).
+  String? zoneUnavailableMessage;
+
   final ZoneService _zoneService = ZoneService();
 
   /// The in-flight (or most recently completed) [loadZone] call — screens
@@ -696,12 +706,25 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadZone(String? coordinates) async {
-    final zone = await _zoneService.fetchCurrentZone(coordinates: coordinates);
-    if (zone == null) return;
-    zoneId = zone.id;
-    zoneName = zone.zoneName;
-    _zoneResolvedForCoordinates = coordinates;
-    notifyListeners();
+    final result = await _zoneService.fetchCurrentZone(
+      coordinates: coordinates,
+    );
+    final zone = result.zone;
+    if (zone != null) {
+      zoneId = zone.id;
+      zoneName = zone.zoneName;
+      zoneUnavailableMessage = null;
+      _zoneResolvedForCoordinates = coordinates;
+      notifyListeners();
+      return;
+    }
+    if (result.unavailableMessage != null) {
+      zoneId = null;
+      zoneName = null;
+      zoneUnavailableMessage = result.unavailableMessage;
+      _zoneResolvedForCoordinates = coordinates;
+      notifyListeners();
+    }
   }
 }
 

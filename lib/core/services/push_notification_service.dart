@@ -54,6 +54,18 @@ class PushNotificationService {
   /// stays free of a dependency on any particular route.
   final notificationTaps = StreamController<Map<String, dynamic>>.broadcast();
 
+  /// Fires with the notification's `data` payload whenever an order-status
+  /// push arrives — while the app is in the foreground ([_showForegroundNotification])
+  /// or opened via a background tap ([_handleMessageOpenedApp]) — so the
+  /// Orders list/Order Detail screens can refresh their data to match,
+  /// without waiting for the customer to tap anything. Deliberately
+  /// separate from [notificationTaps]: that one is for *navigation*
+  /// (open this order's detail screen), this one is for *refetching data
+  /// a screen that's already open/alive should now show as stale*. A
+  /// foreground arrival has no tap at all, so it could never flow through
+  /// [notificationTaps] regardless.
+  final orderUpdates = StreamController<Map<String, dynamic>>.broadcast();
+
   bool _isInitialized = false;
 
   /// The tap data for whichever push actually launched the app from fully
@@ -132,6 +144,7 @@ class PushNotificationService {
   }
 
   void _showForegroundNotification(RemoteMessage message) {
+    orderUpdates.add(message.data);
     final notification = message.notification;
     if (notification == null) return;
     _localNotifications.show(
@@ -159,6 +172,7 @@ class PushNotificationService {
   void _handleMessageOpenedApp(RemoteMessage message) {
     debugPrint('FCM notification tap: ${message}');
     notificationTaps.add(message.data);
+    orderUpdates.add(message.data);
   }
 
   /// The device's current FCM registration token, or `null` if it couldn't

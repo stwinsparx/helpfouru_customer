@@ -68,6 +68,51 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    // Deferred to post-frame: _startDashboard reads AppStateScope.of(context)
+    // to line up with any zone lookup already in flight (e.g. the one
+    // SplashScreen fires right before this screen is even built), and that
+    // InheritedWidget lookup isn't safe to resolve from initState itself —
+    // the widget isn't fully attached to the element tree yet at this
+    // point (seen in practice: this screen can be the very first one
+    // built, e.g. when a notification tap cold-launches the app straight
+    // to Home, which is exactly when this lookup was failing).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _startDashboard();
+    });
+  }
+
+  /// Waits for whichever zone lookup is already in flight (normally the
+  /// one `SplashScreen` fired on app launch) before firing any of this
+  /// screen's own API calls — every one of them is specific to the
+  /// customer's zone/location in some way, so there's no point hitting
+  /// them at all when the backend has already given a definitive "no
+  /// zone covers this location" answer (`AppState.zoneUnavailableMessage`
+  /// set). In that case this screen shows a blocking popup + empty state
+  /// instead (see `build`), and none of the dashboard fetches below run.
+  ///
+  /// If the zone lookup is still unresolved (slow GPS fix, not yet
+  /// finished) rather than definitively failed, proceeds anyway after it
+  /// settles either way — same tolerant behavior as before this existed,
+  /// just no longer racing ahead of the zone answer.
+  Future<void> _startDashboard() async {
+    final state = AppStateScope.of(context);
+    if (state.zoneId == null && state.zoneUnavailableMessage == null) {
+      await state.loadZone();
+    }
+    if (!mounted) return;
+    if (state.zoneUnavailableMessage != null) {
+      // None of the fetches below ever run in this case, so each one's
+      // own loading flag would otherwise stay stuck at its initial `true`
+      // forever — flipping them off by hand here is what turns every
+      // section's "loading…" spinner into its normal empty state instead.
+      setState(() {
+        _isLoading = false;
+        _isLoadingCategories = false;
+        _isLoadingPopularServices = false;
+      });
+      _showZoneUnavailableDialog(state.zoneUnavailableMessage!);
+      return;
+    }
     _fetchHomeData();
     _fetchCategories();
     _fetchPopularServices();
@@ -75,17 +120,115 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadCurrentAddress();
     _fetchSavedAddresses();
     _fetchInProgressOrderCount();
-    // Deferred to post-frame rather than called directly here:
-    // _checkInstantAvailability reads AppStateScope.of(context) for
-    // zoneId, and that InheritedWidget lookup isn't safe to resolve from
-    // initState itself — the widget isn't fully attached to the element
-    // tree yet at this point (seen in practice: this screen can be the
-    // very first one built, e.g. when a notification tap cold-launches
-    // the app straight to Home, which is exactly when this lookup was
-    // failing).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _checkInstantAvailability();
-    });
+    _checkInstantAvailability();
+  }
+
+  /// One-time popup for a definitive "no zone covers this location"
+  /// answer — dismissing it just leaves Home showing its normal layout
+  /// with every data-driven section empty (see `_startDashboard`, which
+  /// flips every section's loading flag off without ever fetching
+  /// anything); there's nothing else to do until the customer's location
+  /// changes to somewhere that is covered.
+  void _showZoneUnavailableDialog(String message) {
+    final l10n = AppLocalizations.of(context);
+    showDialog<void>(
+      context: context,
+      barrierColor: const Color(0xCC12243B),
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.ink.withValues(alpha: 0.18),
+                blurRadius: 30,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 76,
+                height: 76,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  gradient: AppGradients.brand,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x330BA360),
+                      blurRadius: 20,
+                      offset: Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: const FaIcon(
+                  FontAwesomeIcons.mapLocationDot,
+                  size: 30,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                l10n.zoneUnavailableTitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  color: AppColors.muted,
+                ),
+              ),
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    gradient: AppGradients.primaryButton,
+                  ),
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      shadowColor: Colors.transparent,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: Text(
+                      l10n.okLabel,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   /// Shows a one-time popup when no provider in any category is bookable
@@ -666,9 +809,12 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Center(child: CircularProgressIndicator()),
                         )
                       else if (_categories.isEmpty)
-                        EmptyStateCard(
-                          title: l10n.noCategoriesFound,
-                          padding: const EdgeInsets.symmetric(vertical: 24),
+                        SizedBox(
+                          width: double.infinity,
+                          child: EmptyStateCard(
+                            title: l10n.noCategoriesFound,
+                            padding: const EdgeInsets.symmetric(vertical: 24),
+                          ),
                         )
                       else
                         Builder(
@@ -1003,6 +1149,7 @@ class _HomeScreenState extends State<HomeScreen> {
             right: 0,
             child: _Header(
               solid: _headerSolid,
+              hasSliders: (_homeData?.homeSliders ?? const []).isNotEmpty,
               user: _currentUser,
               // Blank (not "not available") until the lookup has finished.
               address: displayAddress ?? (_addressLoaded ? null : ''),
@@ -1032,6 +1179,7 @@ void _openHomeImage(BuildContext context, HomeImage image) {
 class _Header extends StatelessWidget {
   const _Header({
     this.solid = false,
+    this.hasSliders = true,
     this.user,
     this.address,
     this.onTapSearch,
@@ -1039,6 +1187,11 @@ class _Header extends StatelessWidget {
   });
 
   final bool solid;
+
+  /// Whether `_BannerArea` behind this header has a real slider image to
+  /// show, as opposed to `_FallbackHeroCard` — see [showGradient] in
+  /// [build] for why this matters.
+  final bool hasSliders;
   final CurrentUser? user;
   final String? address;
   final VoidCallback? onTapSearch;
@@ -1050,12 +1203,24 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // This header's text/icons are white with only a drop shadow for
+    // contrast — normally fine while unscrolled since a home slider image
+    // shows through from behind, but with no sliders loaded at all (e.g.
+    // the zone-unavailable empty dashboard) there's nothing there and it
+    // reads as white-on-white. [showGradient] covers that one case without
+    // always painting an opaque background here, which would otherwise
+    // permanently crop the top of every real slider image (this header is
+    // absolutely positioned over the banner, see the `Positioned` in
+    // `_HomeScreenState.build`).
+    final showGradient = solid || !hasSliders;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
-      decoration: solid
-          ? const BoxDecoration(
+      decoration: showGradient
+          ? BoxDecoration(
               gradient: AppGradients.hero,
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+              borderRadius: solid
+                  ? const BorderRadius.vertical(bottom: Radius.circular(24))
+                  : null,
             )
           : null,
       child: SafeArea(
@@ -1315,7 +1480,16 @@ class _FallbackHeroCard extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: Container(
-        decoration: const BoxDecoration(color: Color(0x1AFFFFFF)),
+        // This card's text/icons are white, meant to sit on a colored
+        // background — normally that's whatever home slider image is
+        // showing, but this fallback only appears when there are *no*
+        // sliders to show at all, so it needs its own gradient fill
+        // rather than relying on something else behind it (previously
+        // just a near-transparent white tint, which left the white text
+        // almost invisible against the plain page background whenever
+        // nothing else happened to be colorful here — e.g. the "no
+        // service zone" empty-dashboard state).
+        decoration: const BoxDecoration(gradient: AppGradients.hero),
         child: Stack(
           children: [
             Positioned(
