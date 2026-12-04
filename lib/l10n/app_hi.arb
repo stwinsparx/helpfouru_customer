@@ -468,6 +468,8 @@
   "logoutSubtitle": "इस डिवाइस से साइन आउट करें",
   "logOutQuestion": "लॉग आउट करें?",
   "logOutConfirmBody": "वापस लॉगिन करने के लिए आपको अपना मोबाइल नंबर फिर से सत्यापित करना होगा।",
+  "zoneUnavailableTitle": "यहां सेवा अभी उपलब्ध नहीं है",
+  "okLabel": "समझ गया",
   "cancel": "रद्द करें",
   "logOut": "लॉग आउट",
 

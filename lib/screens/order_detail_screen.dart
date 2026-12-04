@@ -29,6 +29,32 @@ class OrderDetailScreen extends StatefulWidget {
 
   final int orderId;
 
+  /// The `orderId` of whichever `OrderDetailScreen` instance is currently
+  /// topmost/alive, or `null` if none is — set/cleared by each instance's
+  /// own `initState`/`dispose`. Lets `main.dart`'s order-update listener
+  /// tell "this exact order's detail screen is open right now" apart from
+  /// "some other order's detail screen is open" or "none is", so an
+  /// order-status push only triggers this screen's own refetch when it's
+  /// actually showing that order — otherwise the Orders list is refreshed
+  /// instead (see `_handleOrderUpdate` in `main.dart`).
+  static int? activeOrderId;
+
+  /// Bumped to ask whichever `OrderDetailScreen` instance is currently
+  /// alive for [refreshOrderId] to refetch — e.g. from `main.dart`'s
+  /// order-update listener, once it's confirmed [activeOrderId] matches
+  /// the order the push was about. A plain counter (not a bool) for the
+  /// same reason `OrdersScreen.refreshRequested` is: two requests close
+  /// together must each still notify.
+  static final refreshRequested = ValueNotifier<int>(0);
+
+  /// The order id [refreshRequested]'s last bump was for — read by the
+  /// live instance's listener once notified, so it only refetches when
+  /// the request was actually for *its* order (normally always true,
+  /// since `main.dart` only bumps this after already checking
+  /// [activeOrderId] itself, but checked again here rather than trusting
+  /// that invariant silently).
+  static int? refreshOrderId;
+
   @override
   State<OrderDetailScreen> createState() => _OrderDetailScreenState();
 }
@@ -52,7 +78,31 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   @override
   void initState() {
     super.initState();
+    OrderDetailScreen.activeOrderId = widget.orderId;
+    OrderDetailScreen.refreshRequested.addListener(_onRefreshRequested);
     _fetchOrderDetail();
+  }
+
+  @override
+  void dispose() {
+    // Only clear if this instance is still the one on top — a detail
+    // screen pushed on top of this one (e.g. opening another order from
+    // somewhere) would otherwise have its own `initState` set this, and
+    // this screen's later `dispose` (once popped back to) would wrongly
+    // null it out from under that still-relevant value. In this app
+    // nothing currently pushes a second `OrderDetailScreen` on top of a
+    // first, but guarding costs nothing.
+    if (OrderDetailScreen.activeOrderId == widget.orderId) {
+      OrderDetailScreen.activeOrderId = null;
+    }
+    OrderDetailScreen.refreshRequested.removeListener(_onRefreshRequested);
+    super.dispose();
+  }
+
+  void _onRefreshRequested() {
+    if (OrderDetailScreen.refreshOrderId == widget.orderId) {
+      _fetchOrderDetail();
+    }
   }
 
   /// Offers the rating sheet when this order is finished but hasn't been
@@ -574,9 +624,7 @@ class _PriceSummaryCardState extends State<_PriceSummaryCard> {
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 9),
                 decoration: const BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: Color(0xFFEEF2F5)),
-                  ),
+                  border: Border(bottom: BorderSide(color: Color(0xFFEEF2F5))),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1120,8 +1168,18 @@ class _IssueReportRow extends StatelessWidget {
 String _formatIssueReportDate(DateTime? dt) {
   if (dt == null) return '';
   const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
   final local = dt.toLocal();
   return '${local.day} ${months[local.month - 1]} ${local.year}';
