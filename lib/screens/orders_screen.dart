@@ -1,6 +1,4 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
 import '../l10n/app_localizations.dart';
@@ -11,6 +9,7 @@ import '../widgets/order_date_filter_sheet.dart';
 import '../widgets/rating_sheet.dart';
 import 'order_detail_screen.dart';
 import 'shell.dart';
+import 'tracking_screen.dart';
 
 /// The order-list filter chips, in display order — the index of each is
 /// what `OrdersScreen` tracks as its selected tab.
@@ -241,17 +240,25 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final filter in OrderFilter.values)
-                      FilterChipButton(
-                        label: tabLabels[filter]!,
-                        selected: _filter == filter,
-                        onTap: () => setState(() => _filter = filter),
-                      ),
-                  ],
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final filter in OrderFilter.values)
+                        _OrderTab(
+                          label: tabLabels[filter]!,
+                          selected: _filter == filter,
+                          onTap: () => setState(() => _filter = filter),
+                        ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -318,21 +325,6 @@ class _OrderCard extends StatelessWidget {
     ),
   };
 
-  /// Local SVG fallback matching the category name — same lookup Home's
-  /// Explore Services grid uses — shown when the API doesn't send a
-  /// `service_category_image` for this order, or that image fails to load.
-  Widget _categoryFallbackIcon() {
-    final name = order.serviceCategoryName ?? order.serviceSubCategoryName;
-    return SizedBox(
-      width: 18,
-      height: 18,
-      child: SvgPicture.asset(
-        localCategoryIconFor(name ?? ''),
-        fit: BoxFit.contain,
-      ),
-    );
-  }
-
   String _initials() {
     final name = order.providerName?.trim();
     if (name == null || name.isEmpty) return '';
@@ -371,278 +363,367 @@ class _OrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final (statusBg, statusFg, statusIcon) = _statusStyle();
+    final (_, _, statusIcon) = _statusStyle();
+    final title = order.serviceSubCategoryName?.isNotEmpty == true
+        ? order.serviceSubCategoryName!
+        : '#${order.orderNumber.isNotEmpty ? order.orderNumber : order.id}';
+    final category = order.serviceCategoryName?.trim();
+    final when = order.jobStartTime ?? order.assignedTime;
+    final isAccepted =
+        order.status == 'accepted' ||
+        order.statusLabel.toLowerCase().contains('accept');
+    final band = switch (order.status) {
+      _ when isAccepted => const LinearGradient(
+        colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
+      ),
+      'completed' => const LinearGradient(
+        colors: [AppColors.success, AppColors.greenDark],
+      ),
+      'cancelled' => const LinearGradient(
+        colors: [AppColors.danger, Color(0xFFB83A46)],
+      ),
+      _ => AppGradients.brand,
+    };
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border.all(color: AppColors.line),
-            borderRadius: BorderRadius.circular(16),
-            // Matches the Explore Services category tiles' lifted look on
-            // Home.
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x0A143250),
-                blurRadius: 12,
-                offset: Offset(0, 4),
-              ),
-            ],
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1A143250),
+            blurRadius: 18,
+            offset: Offset(0, 8),
           ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Pill(
-                    label: order.statusLabel,
-                    background: statusBg,
-                    foreground: statusFg,
-                    fontSize: 9.5,
-                    icon: statusIcon,
-                  ),
-                  const Spacer(),
-                  Text(
-                    order.displayPrice,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.success,
+              // Coloured band: status on the left, order number on the right.
+              Container(
+                decoration: BoxDecoration(gradient: band),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    FaIcon(statusIcon, size: 12, color: Colors.white),
+                    const SizedBox(width: 6),
+                    Text(
+                      order.statusLabel.toUpperCase(),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                        color: Colors.white,
+                      ),
                     ),
-                  ),
-                ],
+                    const Spacer(),
+                    Text(
+                      '#${order.orderNumber.isNotEmpty ? order.orderNumber : order.id}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xE6FFFFFF),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(
-                      color: AppColors.mint,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: order.orderImage?.isNotEmpty == true
-                        ? CachedNetworkImage(
-                            imageUrl: order.orderImage!,
-                            width: 34,
-                            height: 34,
-                            fit: BoxFit.cover,
-                            errorWidget: (context, url, error) =>
-                                _categoryFallbackIcon(),
-                          )
-                        : _categoryFallbackIcon(),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
+
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          order.serviceSubCategoryName?.isNotEmpty == true
-                              ? order.serviceSubCategoryName!
-                              : (order.serviceCategoryName ??
-                                    '#${order.orderNumber}'),
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
+                        // Date tile: day and month of the job.
+                        Container(
+                          width: 54,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppColors.iceBlue,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: when == null
+                              ? const Center(
+                                  child: FaIcon(
+                                    FontAwesomeIcons.calendarDays,
+                                    size: 18,
+                                    color: AppColors.blue,
+                                  ),
+                                )
+                              : Column(
+                                  children: [
+                                    Text(
+                                      '${when.toLocal().day}',
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    Text(
+                                      _monthShort(when),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.blue,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (category != null && category.isNotEmpty) ...[
+                                Text(
+                                  category.toUpperCase(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.6,
+                                    color: AppColors.blue,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                              ],
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                when != null
+                                    ? _formatDateTime(when)
+                                    : l10n.notStartedPlaceholder,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                              if (_initials().isNotEmpty ||
+                                  order.providerPhone != null) ...[
+                                const SizedBox(height: 4),
+                                GestureDetector(
+                                  onTap: order.providerPhone == null
+                                      ? null
+                                      : () => launchPhoneDialer(
+                                          context,
+                                          order.providerPhone!,
+                                        ),
+                                  child: Text(
+                                    [
+                                      if (_initials().isNotEmpty)
+                                        order.providerName!.trim(),
+                                      if (order.providerPhone != null)
+                                        order.providerPhone!,
+                                    ].join('  ·  '),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.blue,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        if (order.serviceCategoryName != null &&
-                            order.serviceCategoryName !=
-                                order.serviceSubCategoryName) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            order.serviceCategoryName!,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 2),
+                        const SizedBox(width: 8),
                         Text(
-                          '#${order.orderNumber.isNotEmpty ? order.orderNumber : order.id}',
+                          order.displayPrice,
                           style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.muted,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.success,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              if (order.providerName != null ||
-                  order.providerPhone != null) ...[
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    const FaIcon(
-                      FontAwesomeIcons.user,
-                      size: 11,
-                      color: AppColors.muted,
+                    const SizedBox(height: 14),
+                    // Rate chip on the left (completed orders only); details on the right.
+                    Row(
+                      children: [
+                        if (!order.isFinished)
+                          _CardLink(
+                            label: l10n.trackOrderTitle,
+                            onTap: () =>
+                                showOrderTrackingSheet(context, order.id),
+                            style: _CardAction.track,
+                          ),
+                        if (order.isCompleted && !order.isReview)
+                          _CardLink(
+                            label: l10n.rateServiceButton,
+                            onTap: onRate,
+                            style: _CardAction.rate,
+                          ),
+                        const Spacer(),
+                        _CardLink(
+                          label: l10n.viewDetails,
+                          onTap: onTap,
+                          style: _CardAction.details,
+                        ),
+                      ],
                     ),
-                    if (_initials().isNotEmpty) ...[
-                      const SizedBox(width: 5),
-                      Text(
-                        _initials(),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ],
-                    if (order.providerPhone != null) ...[
-                      const SizedBox(width: 6),
-                      const Text(
-                        '•',
-                        style: TextStyle(fontSize: 12, color: AppColors.muted),
-                      ),
-                      const SizedBox(width: 6),
-                      GestureDetector(
-                        onTap: () =>
-                            launchPhoneDialer(context, order.providerPhone!),
-                        child: Row(
-                          children: [
-                            const FaIcon(
-                              FontAwesomeIcons.phone,
-                              size: 11,
-                              color: AppColors.muted,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              order.providerPhone!,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ],
                 ),
-              ],
-              const SizedBox(height: 11),
-              Row(
-                children: [
-                  Expanded(
-                    child: _InfoChip(
-                      icon: FontAwesomeIcons.circlePlay,
-                      label: l10n.startedAtLabel,
-                      value: order.jobStartTime != null
-                          ? _formatDateTime(order.jobStartTime!)
-                          : l10n.notStartedPlaceholder,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _InfoChip(
-                      icon: FontAwesomeIcons.clipboard,
-                      label: l10n.assignedAtLabel,
-                      value: order.assignedTime != null
-                          ? _formatDateTime(order.assignedTime!)
-                          : l10n.notStartedPlaceholder,
-                    ),
-                  ),
-                ],
               ),
-              const SizedBox(height: 11),
-              if (order.isCompleted)
-                Row(
-                  children: [
-                    Expanded(
-                      child: SecondaryButton(
-                        label: l10n.viewDetails,
-                        onTap: onTap,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: order.isReview
-                          ? SecondaryButton(
-                              label: l10n.reviewDoneLabel,
-                              onTap: null,
-                            )
-                          : SecondaryButton(
-                              label: l10n.rateServiceButton,
-                              onTap: onRate,
-                            ),
-                    ),
-                  ],
-                )
-              else
-                PrimaryButton(label: l10n.viewDetails, onTap: onTap),
             ],
           ),
         ),
       ),
     );
   }
+
+  String _monthShort(DateTime dt) {
+    const months = [
+      'JAN',
+      'FEB',
+      'MAR',
+      'APR',
+      'MAY',
+      'JUN',
+      'JUL',
+      'AUG',
+      'SEP',
+      'OCT',
+      'NOV',
+      'DEC',
+    ];
+    return months[dt.toLocal().month - 1];
+  }
 }
 
-class _InfoChip extends StatelessWidget {
-  const _InfoChip({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
+enum _CardAction { details, rate, track }
 
-  final FaIconData icon;
+/// Order card action as a tinted text link (no box), so it reads lighter
+/// than the card header.
+class _CardLink extends StatelessWidget {
+  const _CardLink({required this.label, this.onTap, required this.style});
+
   final String label;
-  final String value;
+  final VoidCallback? onTap;
+  final _CardAction style;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.screenBg,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              FaIcon(icon, size: 10, color: AppColors.muted),
-              const SizedBox(width: 5),
-              Text(
-                label.toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.muted,
-                  letterSpacing: 0.3,
+    final disabled = onTap == null;
+    final (Color fg, FaIconData icon) = switch (style) {
+      _CardAction.details => (AppColors.blueDark, FontAwesomeIcons.arrowRight),
+      _CardAction.rate => (const Color(0xFFB7791F), FontAwesomeIcons.star),
+      _CardAction.track => (AppColors.greenDark, FontAwesomeIcons.locationDot),
+    };
+    final color = disabled ? AppColors.muted : fg;
+
+    final chip = style != _CardAction.details;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: chip ? 12 : 4,
+          vertical: chip ? 7 : 6,
+        ),
+        decoration: chip
+            ? BoxDecoration(
+                color: disabled
+                    ? AppColors.screenBg
+                    : (style == _CardAction.track
+                          ? AppColors.mint
+                          : const Color(0xFFFFF4D6)),
+                border: Border.all(
+                  color: disabled
+                      ? AppColors.line
+                      : (style == _CardAction.track
+                            ? AppColors.mintBorder
+                            : const Color(0xFFF3D48A)),
                 ),
+                borderRadius: BorderRadius.circular(20),
+              )
+            : null,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FaIcon(icon, size: 11, color: color),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: color,
               ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One segment of the orders status switcher: the selected one is a filled
+/// green pill, the rest are plain text.
+class _OrderTab extends StatelessWidget {
+  const _OrderTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        decoration: BoxDecoration(
+          gradient: selected ? AppGradients.primaryButton : null,
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: selected
+              ? const [
+                  BoxShadow(
+                    color: Color(0x2E0BA360),
+                    blurRadius: 10,
+                    offset: Offset(0, 4),
+                  ),
+                ]
+              : null,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            color: selected ? Colors.white : AppColors.muted,
           ),
-        ],
+        ),
       ),
     );
   }
