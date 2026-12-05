@@ -1,15 +1,30 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 
 enum NavTab { home, orders, bid, alerts, profile }
 
-/// The 5-slot bottom bar from the prototype's `nav()` helper.
-class AppBottomNav extends StatelessWidget {
+class AppBottomNav extends StatefulWidget {
   const AppBottomNav({super.key, required this.active, required this.onSelect});
+
   final NavTab active;
   final ValueChanged<NavTab> onSelect;
+
+  @override
+  State<AppBottomNav> createState() => _AppBottomNavState();
+}
+
+class _AppBottomNavState extends State<AppBottomNav> {
+  static const Color activeColor = AppColors.green;
+  // Inactive icons sit on the coloured bar, so they are white.
+  static const Color inactiveColor = Colors.white;
+
+  static const double _sidePadding = 36;
+  static const double _barMargin = 16;
 
   List<(NavTab, FaIconData, String)> _items(AppLocalizations l10n) => [
     (NavTab.home, FontAwesomeIcons.house, l10n.navHome),
@@ -22,63 +37,222 @@ class AppBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = _items(AppLocalizations.of(context));
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xF7FFFFFF),
-        border: Border(top: BorderSide(color: AppColors.line)),
-      ),
+
+    final activeIndex = items.indexWhere((item) => item.$1 == widget.active);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: _barMargin),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 66,
-          child: Row(
-            children: items.map((item) {
-              final selected = item.$1 == active;
-              return Expanded(
-                child: InkWell(
-                  onTap: () => onSelect(item.$1),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 8,
-                    ),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: selected ? AppColors.green : Colors.transparent,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          FaIcon(
-                            item.$2,
-                            size: 18,
-                            color: selected
-                                ? Colors.white
-                                : const Color(0xFF8A97A7),
+          height: 94,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+
+              final itemWidth = (width - 2 * _sidePadding) / items.length;
+
+              final targetX = _sidePadding + itemWidth * (activeIndex + 0.5);
+
+              return TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: targetX, end: targetX),
+                duration: const Duration(milliseconds: 400),
+                curve: Curves.easeInOutCubic,
+                builder: (context, animatedX, child) {
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      // Transparent outside the actual white bar.
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _NotchedNavPainter(
+                            selectedX: animatedX,
+                            color: AppColors.greenDark,
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            item.$3,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: selected
-                                  ? Colors.white
-                                  : const Color(0xFF8A97A7),
+                        ),
+                      ),
+
+                      // Navigation icons.
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 28,
+                        bottom: 0,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: _sidePadding,
+                          ),
+                          child: Row(
+                            children: items.map((item) {
+                              final selected = item.$1 == widget.active;
+
+                              return Expanded(
+                                child: InkWell(
+                                  onTap: () => widget.onSelect(item.$1),
+                                  splashColor: activeColor.withValues(
+                                    alpha: 0.08,
+                                  ),
+                                  highlightColor: Colors.transparent,
+                                  child: SizedBox.expand(
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        selected
+                                            ? const SizedBox(height: 24)
+                                            : FaIcon(
+                                                item.$2,
+                                                size: 21,
+                                                color: inactiveColor,
+                                              ),
+                                        // Active tab shows only the floating circle, no label.
+                                        if (!selected) ...[
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            item.$3,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                        const SizedBox(height: 10),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      ),
+
+                      // Active floating circular icon.
+                      Positioned(
+                        left: animatedX - 31,
+                        top: 6,
+                        width: 62,
+                        height: 62,
+                        child: IgnorePointer(
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white,
+                            ),
+                            padding: const EdgeInsets.all(5),
+                            child: Container(
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: activeColor,
+                              ),
+                              alignment: Alignment.center,
+                              child: FaIcon(
+                                items[activeIndex].$2,
+                                size: 25,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
-                ),
+                    ],
+                  );
+                },
               );
-            }).toList(),
+            },
           ),
         ),
       ),
     );
+  }
+}
+
+// Custom painter for transparent rounded notched navigation bar.
+class _NotchedNavPainter extends CustomPainter {
+  const _NotchedNavPainter({required this.selectedX, required this.color});
+
+  final double selectedX;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const double top = 28;
+    const double cornerRadius = 33;
+    const double iconCenterY = 37;
+    const double notchRadius = 36;
+
+    final double dy = top - iconCenterY;
+
+    final double halfChord = math.sqrt(notchRadius * notchRadius - dy * dy);
+
+    final cx = selectedX.clamp(
+      cornerRadius + halfChord,
+      size.width - cornerRadius - halfChord,
+    );
+
+    final path = Path();
+
+    // Top-left rounded corner.
+    path.moveTo(0, top + cornerRadius);
+
+    path.quadraticBezierTo(0, top, cornerRadius, top);
+
+    // Left edge of notch.
+    path.lineTo(cx - halfChord, top);
+
+    // Circular concave notch.
+    final notchRect = Rect.fromCircle(
+      center: Offset(cx, iconCenterY),
+      radius: notchRadius,
+    );
+
+    final startAngle = math.atan2(dy, -halfChord);
+    final endAngle = math.atan2(dy, halfChord);
+
+    path.arcTo(
+      notchRect,
+      startAngle,
+      (endAngle - startAngle) - 2 * math.pi,
+      false,
+    );
+
+    // Right edge and rounded corner.
+    path.lineTo(size.width - cornerRadius, top);
+
+    path.quadraticBezierTo(size.width, top, size.width, top + cornerRadius);
+
+    // Bottom-right corner.
+    path.lineTo(size.width, size.height - cornerRadius);
+
+    path.quadraticBezierTo(
+      size.width,
+      size.height,
+      size.width - cornerRadius,
+      size.height,
+    );
+
+    // Bottom-left corner.
+    path.lineTo(cornerRadius, size.height);
+
+    path.quadraticBezierTo(0, size.height, 0, size.height - cornerRadius);
+
+    path.close();
+
+    // Draw only the white navigation shape.
+    // No shadow is applied, so the outside remains transparent.
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _NotchedNavPainter oldDelegate) {
+    return oldDelegate.selectedX != selectedX || oldDelegate.color != color;
   }
 }
