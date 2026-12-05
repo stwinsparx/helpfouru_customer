@@ -707,6 +707,42 @@ Future<void> launchPhoneDialer(BuildContext context, String phoneNumber) async {
   }
 }
 
+/// Opens this app's Play Store listing (`market://` first, so it opens
+/// directly in the Play Store app rather than a browser tab when
+/// available; falls back to the `https://play.google.com/store/...` web
+/// URL if that scheme can't be launched, e.g. no Play Store app
+/// installed). Used by Account's "Rate HelpFourU" row.
+///
+/// iOS has no real App Store listing yet — this app's iOS bundle id is
+/// still the `com.example.helpfouruCustomer` placeholder
+/// (ios/Runner.xcodeproj/project.pbxproj), so there's no App Store URL to
+/// send an iOS customer to. Shows [l10n]'s `couldNotOpenStoreToast`
+/// there instead of guessing at a URL that doesn't exist.
+Future<void> launchAppStoreListing(BuildContext context) async {
+  final l10n = AppLocalizations.of(context);
+  if (!Platform.isAndroid) {
+    showAppToast(context, l10n.couldNotOpenStoreToast);
+    return;
+  }
+  const packageId = 'com.helpfouru.customer';
+  try {
+    final launched = await launchUrl(
+      Uri.parse('market://details?id=$packageId'),
+    );
+    if (launched) return;
+    final launchedWeb = await launchUrl(
+      Uri.parse('https://play.google.com/store/apps/details?id=$packageId'),
+    );
+    if (!launchedWeb && context.mounted) {
+      showAppToast(context, l10n.couldNotOpenStoreToast);
+    }
+  } catch (_) {
+    if (context.mounted) {
+      showAppToast(context, l10n.couldNotOpenStoreToast);
+    }
+  }
+}
+
 /// The prototype's `toast()` — a dark pill sliding in from the top.
 void showAppToast(BuildContext context, String message) {
   final messenger = ScaffoldMessenger.of(context);

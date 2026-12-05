@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../core/services/token_storage.dart';
 import '../l10n/app_localizations.dart';
 import '../models/current_user.dart';
@@ -10,7 +11,6 @@ import 'personal_info_screen.dart';
 import 'saved_addresses_screen.dart';
 import 'help_support_screen.dart';
 import 'reported_issues_screen.dart';
-import 'settings_screen.dart';
 import 'privacy_screen.dart';
 import 'login_screen.dart';
 import 'shell.dart';
@@ -24,11 +24,13 @@ class AccountScreen extends StatefulWidget {
 
 class _AccountScreenState extends State<AccountScreen> {
   CurrentUser? _user;
+  String? _appVersion;
 
   @override
   void initState() {
     super.initState();
     _loadCurrentUser();
+    _loadAppVersion();
     CurrentUser.revision.addListener(_loadCurrentUser);
   }
 
@@ -41,6 +43,13 @@ class _AccountScreenState extends State<AccountScreen> {
   Future<void> _loadCurrentUser() async {
     final user = await CurrentUser.load();
     if (mounted) setState(() => _user = user);
+  }
+
+  Future<void> _loadAppVersion() async {
+    final info = await PackageInfo.fromPlatform();
+    if (mounted) {
+      setState(() => _appVersion = 'v${info.version} (${info.buildNumber})');
+    }
   }
 
   /// Reloads the cached profile on return — Personal Information can save
@@ -106,7 +115,12 @@ class _AccountScreenState extends State<AccountScreen> {
       child: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          // Extra bottom padding so Logout (the last menu row) doesn't sit
+          // under the shell's floating bottom nav bar — that bar is ~94px
+          // tall and overlays content (`extendBody: true` in shell.dart),
+          // same clearance amount `OrdersScreen` already uses for its own
+          // floating action button.
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
           children: [
             Text(
               l10n.myProfileTitle,
@@ -228,14 +242,6 @@ class _AccountScreenState extends State<AccountScreen> {
                     onTap: () => AppShell.goToTab(context, 3),
                   ),
                   _AccountItem(
-                    icon: FontAwesomeIcons.gear,
-                    title: l10n.applicationSettingsTitle,
-                    subtitle: l10n.applicationSettingsSubtitle,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                    ),
-                  ),
-                  _AccountItem(
                     icon: FontAwesomeIcons.globe,
                     title: l10n.languageTitle,
                     subtitle: l10n.languageSubtitleBoth,
@@ -270,6 +276,12 @@ class _AccountScreenState extends State<AccountScreen> {
                     ),
                   ),
                   _AccountItem(
+                    icon: FontAwesomeIcons.solidStar,
+                    title: l10n.rateHelpFourUTitle,
+                    subtitle: l10n.rateHelpFourUSubtitle,
+                    onTap: () => launchAppStoreListing(context),
+                  ),
+                  _AccountItem(
                     icon: FontAwesomeIcons.rightFromBracket,
                     title: l10n.logoutTitle,
                     subtitle: l10n.logoutSubtitle,
@@ -279,6 +291,30 @@ class _AccountScreenState extends State<AccountScreen> {
                 ],
               ),
             ),
+            if (_appVersion != null) ...[
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEAF1FE),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    _appVersion!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.blue,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
