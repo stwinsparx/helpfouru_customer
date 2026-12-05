@@ -320,6 +320,7 @@ class _Avatar extends StatelessWidget {
       ),
       child: imageUrl != null && imageUrl!.isNotEmpty
           ? CachedNetworkImage(
+              fadeInDuration: Duration.zero,
               imageUrl: imageUrl!,
               width: 80,
               height: 80,
@@ -541,6 +542,7 @@ class _ServiceRow extends StatelessWidget {
             ),
             child: imageUrl != null && imageUrl!.isNotEmpty
                 ? CachedNetworkImage(
+                    fadeInDuration: Duration.zero,
                     imageUrl: imageUrl!,
                     width: 54,
                     height: 54,

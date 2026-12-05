@@ -153,6 +153,8 @@ class CategoryTile extends StatelessWidget {
     if (iconWidget != null) return iconWidget!;
     if (iconUrl != null && iconUrl!.isNotEmpty) {
       return CachedNetworkImage(
+        fadeInDuration: Duration.zero,
+        memCacheWidth: 240,
         imageUrl: iconUrl!,
         width: 80,
         height: 80,
@@ -986,6 +988,7 @@ class _ImagePreviewScreen extends StatelessWidget {
               child: Center(
                 child: imageUrl != null
                     ? CachedNetworkImage(
+                        fadeInDuration: Duration.zero,
                         imageUrl: imageUrl!,
                         errorWidget: (context, url, error) => const Icon(
                           Icons.broken_image_outlined,

@@ -1002,6 +1002,7 @@ class _ProviderCard extends StatelessWidget {
                 provider.profileImage != null &&
                     provider.profileImage!.isNotEmpty
                 ? CachedNetworkImage(
+                    fadeInDuration: Duration.zero,
                     imageUrl: provider.profileImage!,
                     width: 42,
                     height: 42,
@@ -1164,6 +1165,7 @@ class _WorkPhotoStrip extends StatelessWidget {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
                 child: CachedNetworkImage(
+                  fadeInDuration: Duration.zero,
                   imageUrl: photos[i].photoUrl,
                   width: 150,
                   height: 110,

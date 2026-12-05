@@ -628,7 +628,11 @@ class _PhotoThumb extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (imageUrl != null)
-              CachedNetworkImage(imageUrl: imageUrl!, fit: BoxFit.cover)
+              CachedNetworkImage(
+                fadeInDuration: Duration.zero,
+                imageUrl: imageUrl!,
+                fit: BoxFit.cover,
+              )
             else if (localPath != null)
               Image.file(File(localPath!), fit: BoxFit.cover),
             if (isUploading)

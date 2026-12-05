@@ -6,6 +6,7 @@ import '../core/services/api_service.dart';
 import '../core/services/zone_service.dart';
 import '../l10n/app_localizations.dart';
 import 'service_category.dart';
+import 'zone.dart';
 
 /// The two ways a booking can be made — mirrors `ProvidersScreen`'s Instant/
 /// Schedule picker (`OrderType` in `widgets/service_selection_sheets.dart`),
@@ -694,15 +695,39 @@ class AppState extends ChangeNotifier {
   /// No-ops (beyond returning immediately) when [zoneId] is already resolved
   /// for this exact [coordinates] value — pass [force] to bypass this, e.g.
   /// for an explicit manual retry after a previous failure.
+  /// Every zone resolved this session, keyed by its coordinates (`'gps'` for
+  /// live GPS). Lets [loadZone] answer a repeat lookup for a location already
+  /// seen, even after the customer has switched to another one in between.
+  final Map<String, Zone> _zoneByCoordinates = {};
+
   Future<void> loadZone({String? coordinates, bool force = false}) {
     if (!force &&
         zoneId != null &&
         coordinates == _zoneResolvedForCoordinates) {
       return zoneLoadFuture ?? Future.value();
     }
+    final key = coordinates ?? 'gps';
+    final known = _zoneByCoordinates[key];
+    if (!force && known != null) {
+      _zoneResolvedForCoordinates = coordinates;
+      _applyZone(known);
+      return zoneLoadFuture = Future.value();
+    }
     final future = _loadZone(coordinates);
     zoneLoadFuture = future;
     return future;
+  }
+
+  /// Sets the zone fields, notifying only when something actually changed.
+  void _applyZone(Zone zone) {
+    final changed =
+        zoneId != zone.id ||
+        zoneName != zone.zoneName ||
+        zoneUnavailableMessage != null;
+    zoneId = zone.id;
+    zoneName = zone.zoneName;
+    zoneUnavailableMessage = null;
+    if (changed) notifyListeners();
   }
 
   Future<void> _loadZone(String? coordinates) async {
@@ -711,11 +736,9 @@ class AppState extends ChangeNotifier {
     );
     final zone = result.zone;
     if (zone != null) {
-      zoneId = zone.id;
-      zoneName = zone.zoneName;
-      zoneUnavailableMessage = null;
+      _zoneByCoordinates[coordinates ?? 'gps'] = zone;
       _zoneResolvedForCoordinates = coordinates;
-      notifyListeners();
+      _applyZone(zone);
       return;
     }
     if (result.unavailableMessage != null) {

@@ -1,4 +1,3 @@
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -31,10 +30,7 @@ Future<void> showOrderTrackingSheet(BuildContext context, int orderId) {
 }
 
 class _TrackingSheet extends StatefulWidget {
-  const _TrackingSheet({
-    required this.orderId,
-    required this.scrollController,
-  });
+  const _TrackingSheet({required this.orderId, required this.scrollController});
 
   final int orderId;
   final ScrollController scrollController;
@@ -63,8 +59,7 @@ class _TrackingSheetState extends State<_TrackingSheet> {
 
       if (!mounted) return;
 
-      if (response.statusCode == 200 &&
-          response.data['is_success'] == true) {
+      if (response.statusCode == 200 && response.data['is_success'] == true) {
         final data = response.data['data'] as Map<String, dynamic>;
 
         setState(() {
@@ -89,9 +84,7 @@ class _TrackingSheetState extends State<_TrackingSheet> {
     return Container(
       decoration: const BoxDecoration(
         color: AppColors.screenBg,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(22),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       child: Column(
         children: [
@@ -134,22 +127,15 @@ class _TrackingSheetState extends State<_TrackingSheet> {
             ),
           ),
 
-          Expanded(
-            child: _buildBody(context, l10n),
-          ),
+          Expanded(child: _buildBody(context, l10n)),
         ],
       ),
     );
   }
 
-  Widget _buildBody(
-    BuildContext context,
-    AppLocalizations l10n,
-  ) {
+  Widget _buildBody(BuildContext context, AppLocalizations l10n) {
     if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(),
-      );
+      return const Center(child: CircularProgressIndicator());
     }
 
     final result = _result;
@@ -165,10 +151,7 @@ class _TrackingSheetState extends State<_TrackingSheet> {
               child: Text(
                 l10n.orderTrackingUnavailable,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.muted,
-                ),
+                style: const TextStyle(fontSize: 13, color: AppColors.muted),
               ),
             ),
           ),
@@ -266,19 +249,14 @@ class _TrackingSheetState extends State<_TrackingSheet> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
                 child: TweenAnimationBuilder<double>(
-                  tween: Tween<double>(
-                    begin: 0,
-                    end: progress,
-                  ),
+                  tween: Tween<double>(begin: 0, end: progress),
                   duration: const Duration(milliseconds: 900),
                   curve: Curves.easeOutCubic,
                   builder: (context, value, _) {
                     return LinearProgressIndicator(
                       value: value,
                       minHeight: 6,
-                      backgroundColor: Colors.white.withValues(
-                        alpha: 0.25,
-                      ),
+                      backgroundColor: Colors.white.withValues(alpha: 0.25),
                       valueColor: const AlwaysStoppedAnimation<Color>(
                         Colors.white,
                       ),
@@ -306,9 +284,11 @@ class _TrackingSheetState extends State<_TrackingSheet> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: provider.profileImage != null &&
+                  child:
+                      provider.profileImage != null &&
                           provider.profileImage!.isNotEmpty
                       ? CachedNetworkImage(
+                          fadeInDuration: Duration.zero,
                           imageUrl: provider.profileImage!,
                           width: 44,
                           height: 44,
@@ -358,8 +338,7 @@ class _TrackingSheetState extends State<_TrackingSheet> {
                   ),
                 ),
 
-                if (provider.phone != null &&
-                    provider.phone!.isNotEmpty)
+                if (provider.phone != null && provider.phone!.isNotEmpty)
                   GestureDetector(
                     onTap: () {
                       launchPhoneDialer(context, provider.phone!);
@@ -474,10 +453,7 @@ class _AnimatedTimelineState extends State<_AnimatedTimeline>
           child: Text(
             'No tracking updates available',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: AppColors.muted,
-            ),
+            style: TextStyle(fontSize: 13, color: AppColors.muted),
           ),
         ),
       );
@@ -507,11 +483,7 @@ class _AnimatedTimelineState extends State<_AnimatedTimeline>
 
           final entrance = CurvedAnimation(
             parent: _entryController,
-            curve: Interval(
-              start,
-              end,
-              curve: Curves.easeOutCubic,
-            ),
+            curve: Interval(start, end, curve: Curves.easeOutCubic),
           );
 
           final isCompleted = step.completed && !step.current;
@@ -523,8 +495,8 @@ class _AnimatedTimelineState extends State<_AnimatedTimeline>
             subtitle: step.timestamp != null
                 ? _formatTrackingTime(step.timestamp!)
                 : isCurrent
-                    ? widget.inProgressLabel
-                    : widget.pendingLabel,
+                ? widget.inProgressLabel
+                : widget.pendingLabel,
             kind: isCompleted ? 0 : (isCurrent ? 1 : 2),
             isLast: index == steps.length - 1,
             entrance: entrance,
@@ -603,9 +575,7 @@ class _TimelineStep extends StatelessWidget {
                             width: 2,
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(3),
-                              color: isCompleted
-                                  ? activeColor
-                                  : pendingColor,
+                              color: isCompleted ? activeColor : pendingColor,
                             ),
                           ),
                         ),
@@ -619,10 +589,7 @@ class _TimelineStep extends StatelessWidget {
               // Step information.
               Expanded(
                 child: Padding(
-                  padding: EdgeInsets.only(
-                    top: 7,
-                    bottom: isLast ? 4 : 26,
-                  ),
+                  padding: EdgeInsets.only(top: 7, bottom: isLast ? 4 : 26),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -718,9 +685,7 @@ class _TimelineStep extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: isCompleted || isCurrent
-            ? activeColor
-            : pendingColor,
+        color: isCompleted || isCurrent ? activeColor : pendingColor,
         border: Border.all(
           color: isCompleted || isCurrent
               ? activeColor
@@ -738,13 +703,9 @@ class _TimelineStep extends StatelessWidget {
             : null,
       ),
       child: Icon(
-        isCompleted
-            ? Icons.check_rounded
-            : Icons.circle,
+        isCompleted ? Icons.check_rounded : Icons.circle,
         size: isCompleted ? 17 : 9,
-        color: isCompleted || isCurrent
-            ? Colors.white
-            : AppColors.muted,
+        color: isCompleted || isCurrent ? Colors.white : AppColors.muted,
       ),
     );
 

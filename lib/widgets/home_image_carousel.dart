@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/home_data.dart';
 import '../theme/app_theme.dart';
+import 'skeleton.dart';
 
 /// Pulsing placeholder shown in place of [HomeImageCarousel] while the
 /// home sliders are still loading.
@@ -194,17 +195,13 @@ class _HomeImageCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: CachedNetworkImage(
+          fadeInDuration: Duration.zero,
+          memCacheWidth: 1200,
           imageUrl: slide.image,
           fit: BoxFit.cover,
           width: double.infinity,
           height: double.infinity,
-          placeholder: (context, url) => const Center(
-            child: SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ),
+          placeholder: (context, url) => const SkeletonBox(),
           errorWidget: (context, url, error) => const Center(
             child: Icon(Icons.broken_image_outlined, color: AppColors.muted),
           ),
@@ -231,17 +228,13 @@ class HomeBannerCard extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: CachedNetworkImage(
+            fadeInDuration: Duration.zero,
+            memCacheWidth: 1200,
             imageUrl: banner.image,
             fit: BoxFit.cover,
             width: double.infinity,
             height: double.infinity,
-            placeholder: (context, url) => const Center(
-              child: SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
+            placeholder: (context, url) => const SkeletonBox(),
             errorWidget: (context, url, error) => const Center(
               child: Icon(Icons.broken_image_outlined, color: AppColors.muted),
             ),
@@ -280,17 +273,13 @@ class HomeGalleryGrid extends StatelessWidget {
           child: InkWell(
             onTap: onTap == null ? null : () => onTap!(image),
             child: CachedNetworkImage(
+              fadeInDuration: Duration.zero,
+              memCacheWidth: 1200,
               imageUrl: image.image,
               fit: BoxFit.cover,
               width: double.infinity,
               height: double.infinity,
-              placeholder: (context, url) => const Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
+              placeholder: (context, url) => const SkeletonBox(),
               errorWidget: (context, url, error) => const Center(
                 child: Icon(
                   Icons.broken_image_outlined,

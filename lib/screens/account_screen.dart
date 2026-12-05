@@ -182,6 +182,7 @@ class _AccountScreenState extends State<AccountScreen> {
                         ),
                         child: _user?.photoUrl != null
                             ? CachedNetworkImage(
+                                fadeInDuration: Duration.zero,
                                 imageUrl: _user!.photoUrl!,
                                 width: 60,
                                 height: 60,

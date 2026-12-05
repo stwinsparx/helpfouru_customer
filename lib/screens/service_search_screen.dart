@@ -374,6 +374,7 @@ class _SearchResultRow extends StatelessWidget {
                 ),
                 child: service.image != null && service.image!.isNotEmpty
                     ? CachedNetworkImage(
+                        fadeInDuration: Duration.zero,
                         imageUrl: service.image!,
                         width: 36,
                         height: 36,

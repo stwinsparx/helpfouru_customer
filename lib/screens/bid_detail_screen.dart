@@ -152,6 +152,7 @@ class _BidDetailScreenState extends State<BidDetailScreen> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(14),
                   child: CachedNetworkImage(
+                    fadeInDuration: Duration.zero,
                     imageUrl: bid.images[i],
                     width: 240,
                     height: 160,

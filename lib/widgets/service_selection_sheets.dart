@@ -317,6 +317,7 @@ class _OptionTile extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 child: iconUrl != null && iconUrl!.isNotEmpty
                     ? CachedNetworkImage(
+                        fadeInDuration: Duration.zero,
                         imageUrl: iconUrl!,
                         fit: BoxFit.cover,
                         errorWidget: (context, url, error) => const FaIcon(
@@ -416,6 +417,7 @@ class _GridOptionTile extends StatelessWidget {
                     clipBehavior: Clip.antiAlias,
                     child: iconUrl != null && iconUrl!.isNotEmpty
                         ? CachedNetworkImage(
+                            fadeInDuration: Duration.zero,
                             imageUrl: iconUrl!,
                             fit: BoxFit.cover,
                             errorWidget: (context, url, error) => FaIcon(
@@ -613,6 +615,7 @@ class _FilterTile extends StatelessWidget {
                 ),
                 child: iconUrl != null && iconUrl!.isNotEmpty
                     ? CachedNetworkImage(
+                        fadeInDuration: Duration.zero,
                         imageUrl: iconUrl!,
                         width: 64,
                         height: 64,

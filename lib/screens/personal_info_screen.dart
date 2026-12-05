@@ -319,6 +319,7 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
                             ),
                             child: _currentPhotoUrl != null
                                 ? CachedNetworkImage(
+                                    fadeInDuration: Duration.zero,
                                     imageUrl: _currentPhotoUrl!,
                                     width: 84,
                                     height: 84,

@@ -39,6 +39,10 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _index = 0;
 
+  /// Tabs are built on first visit only, so launch doesn't fire every tab's
+  /// API calls at once. Once built, IndexedStack keeps them alive.
+  final Set<int> _visitedTabs = {0};
+
   @override
   void initState() {
     super.initState();
@@ -53,7 +57,10 @@ class _AppShellState extends State<AppShell> {
 
   void setTab(int index) {
     if (!mounted) return;
-    setState(() => _index = index);
+    setState(() {
+      _index = index;
+      _visitedTabs.add(index);
+    });
   }
 
   @override
@@ -72,12 +79,14 @@ class _AppShellState extends State<AppShell> {
         extendBody: false,
         body: IndexedStack(
           index: _index,
-          children: const [
-            HomeScreen(),
-            OrdersScreen(),
-            MyBidsScreen(),
-            NotificationsScreen(),
-            AccountScreen(),
+          children: [
+            _visitedTabs.contains(0) ? const HomeScreen() : const SizedBox(),
+            _visitedTabs.contains(1) ? const OrdersScreen() : const SizedBox(),
+            _visitedTabs.contains(2) ? const MyBidsScreen() : const SizedBox(),
+            _visitedTabs.contains(3)
+                ? const NotificationsScreen()
+                : const SizedBox(),
+            _visitedTabs.contains(4) ? const AccountScreen() : const SizedBox(),
           ],
         ),
         // Only shown on the Home tab — the other tabs have their own

@@ -359,6 +359,7 @@ class _Avatar extends StatelessWidget {
             ),
             child: imageUrl != null && imageUrl!.isNotEmpty
                 ? CachedNetworkImage(
+                    fadeInDuration: Duration.zero,
                     imageUrl: imageUrl!,
                     width: 58,
                     height: 58,
