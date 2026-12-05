@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../widgets/skeleton.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
 import '../l10n/app_localizations.dart';
@@ -153,6 +154,7 @@ class _BidDetailScreenState extends State<BidDetailScreen> {
                   borderRadius: BorderRadius.circular(14),
                   child: CachedNetworkImage(
                     fadeInDuration: Duration.zero,
+                    placeholder: (context, url) => const SkeletonBox(),
                     imageUrl: bid.images[i],
                     width: 240,
                     height: 160,

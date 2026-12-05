@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../widgets/skeleton.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../core/services/api_service.dart';
@@ -289,6 +290,7 @@ class _TrackingSheetState extends State<_TrackingSheet> {
                           provider.profileImage!.isNotEmpty
                       ? CachedNetworkImage(
                           fadeInDuration: Duration.zero,
+                          placeholder: (context, url) => const SkeletonBox(),
                           imageUrl: provider.profileImage!,
                           width: 44,
                           height: 44,

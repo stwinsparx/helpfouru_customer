@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../widgets/skeleton.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
@@ -320,6 +321,8 @@ class _PersonalInfoScreenState extends State<PersonalInfoScreen> {
                             child: _currentPhotoUrl != null
                                 ? CachedNetworkImage(
                                     fadeInDuration: Duration.zero,
+                                    placeholder: (context, url) =>
+                                        const SkeletonBox(),
                                     imageUrl: _currentPhotoUrl!,
                                     width: 84,
                                     height: 84,

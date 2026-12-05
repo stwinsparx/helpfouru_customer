@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'skeleton.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../l10n/app_localizations.dart';
 import '../models/service_category.dart';
@@ -616,6 +617,7 @@ class _FilterTile extends StatelessWidget {
                 child: iconUrl != null && iconUrl!.isNotEmpty
                     ? CachedNetworkImage(
                         fadeInDuration: Duration.zero,
+                        placeholder: (context, url) => const SkeletonBox(),
                         imageUrl: iconUrl!,
                         width: 64,
                         height: 64,

@@ -85,6 +85,12 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
   List<ProviderListing> _providers = [];
   int? _selectedSubCategoryId;
   int? _selectedFilterId;
+
+  // Filters for the all-providers list (showAllUnfiltered): applied on the
+  // already-fetched list, no extra requests.
+  _AllSort _allSort = _AllSort.nearest;
+  bool _onlyAvailable = false;
+  bool _sortDesc = false;
   OrderType? _orderType;
   bool _locationRequired = false;
   num? _radiusKm;
@@ -431,11 +437,47 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
   List<ProviderListing> get _displayProviders {
     if (!widget.showAllUnfiltered) return _providers;
     final seen = <int>{};
-    final result = <ProviderListing>[];
+    var result = <ProviderListing>[];
     for (final p in _providers) {
       if (seen.add(p.id)) result.add(p);
     }
-    return result;
+    if (_onlyAvailable) {
+      result = result.where((p) => p.isAvailableNow).toList();
+    }
+    switch (_allSort) {
+      case _AllSort.nearest:
+        break; // already nearest-first from the fetch
+      case _AllSort.topRated:
+        result.sort((a, b) => b.rating.compareTo(a.rating));
+      case _AllSort.price:
+        num priceOf(ProviderListing p) =>
+            num.tryParse(p.serviceOfferPrice ?? p.serviceStartPrice ?? '') ??
+            double.infinity;
+        result.sort((a, b) => priceOf(a).compareTo(priceOf(b)));
+    }
+    return _sortDesc ? result.reversed.toList() : result;
+  }
+
+  /// Opens the sort/filter sheet. Choices apply only on "Apply", the same
+  /// pattern as the orders date filter sheet.
+  Future<void> _openSortSheet(AppLocalizations l10n) async {
+    final result = await showModalBottomSheet<_ListFilter>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0xCC12243B),
+      builder: (_) => _ProviderFilterSheet(
+        sort: _allSort,
+        descending: _sortDesc,
+        onlyAvailable: _onlyAvailable,
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _allSort = result.sort;
+      _sortDesc = result.descending;
+      _onlyAvailable = result.onlyAvailable;
+    });
   }
 
   @override
@@ -445,7 +487,17 @@ class _ProvidersScreenState extends State<ProvidersScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.screenBg,
-      floatingActionButton: (widget.showAllUnfiltered || _subCategories.isEmpty)
+      floatingActionButton: widget.showAllUnfiltered
+          ? FloatingActionButton(
+              onPressed: () => _openSortSheet(l10n),
+              backgroundColor: AppColors.green,
+              child: const FaIcon(
+                FontAwesomeIcons.filter,
+                size: 16,
+                color: Colors.white,
+              ),
+            )
+          : _subCategories.isEmpty
           ? null
           : FloatingActionButton.extended(
               onPressed: _changeSubCategory,
@@ -685,6 +737,168 @@ class _LocationRequiredState extends StatelessWidget {
             child: PrimaryButton(label: buttonLabel, onTap: action),
           ),
         ],
+      ),
+    );
+  }
+}
+
+enum _AllSort { nearest, topRated, price }
+
+typedef _ListFilter = ({_AllSort sort, bool descending, bool onlyAvailable});
+
+class _ProviderFilterSheet extends StatefulWidget {
+  const _ProviderFilterSheet({
+    required this.sort,
+    required this.descending,
+    required this.onlyAvailable,
+  });
+
+  final _AllSort sort;
+  final bool descending;
+  final bool onlyAvailable;
+
+  @override
+  State<_ProviderFilterSheet> createState() => _ProviderFilterSheetState();
+}
+
+class _ProviderFilterSheetState extends State<_ProviderFilterSheet> {
+  late _AllSort _sort = widget.sort;
+  late bool _descending = widget.descending;
+  late bool _onlyAvailable = widget.onlyAvailable;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.only(top: 60),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE2E8EF),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              l10n.selectFilterTitle,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 14),
+            _SheetOption(
+              label: l10n.filterNearest,
+              selected: _sort == _AllSort.nearest,
+              onTap: () => setState(() => _sort = _AllSort.nearest),
+            ),
+            _SheetOption(
+              label: l10n.filterTopRated,
+              selected: _sort == _AllSort.topRated,
+              onTap: () => setState(() => _sort = _AllSort.topRated),
+            ),
+            _SheetOption(
+              label: l10n.filterPrice,
+              selected: _sort == _AllSort.price,
+              onTap: () => setState(() => _sort = _AllSort.price),
+            ),
+            const SizedBox(height: 6),
+            _SheetOption(
+              label: l10n.sortAscendingLabel,
+              selected: !_descending,
+              onTap: () => setState(() => _descending = false),
+            ),
+            _SheetOption(
+              label: l10n.sortDescendingLabel,
+              selected: _descending,
+              onTap: () => setState(() => _descending = true),
+            ),
+            const SizedBox(height: 6),
+            _SheetOption(
+              label: l10n.providerAvailableNow,
+              selected: _onlyAvailable,
+              onTap: () => setState(() => _onlyAvailable = !_onlyAvailable),
+            ),
+            const SizedBox(height: 8),
+            PrimaryButton(
+              label: l10n.applyFilterLabel,
+              onTap: () => Navigator.of(context).pop((
+                sort: _sort,
+                descending: _descending,
+                onlyAvailable: _onlyAvailable,
+              )),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetOption extends StatelessWidget {
+  const _SheetOption({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.mint : Colors.white,
+            border: Border.all(
+              color: selected ? AppColors.mintBorder : AppColors.line,
+            ),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color: selected ? AppColors.greenDark : AppColors.ink,
+                  ),
+                ),
+              ),
+              if (selected)
+                const Icon(
+                  Icons.check_circle_rounded,
+                  size: 19,
+                  color: AppColors.greenDark,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

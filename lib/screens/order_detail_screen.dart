@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../widgets/skeleton.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
 import '../l10n/app_localizations.dart';
@@ -1003,6 +1004,7 @@ class _ProviderCard extends StatelessWidget {
                     provider.profileImage!.isNotEmpty
                 ? CachedNetworkImage(
                     fadeInDuration: Duration.zero,
+                    placeholder: (context, url) => const SkeletonBox(),
                     imageUrl: provider.profileImage!,
                     width: 42,
                     height: 42,
@@ -1166,6 +1168,7 @@ class _WorkPhotoStrip extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 child: CachedNetworkImage(
                   fadeInDuration: Duration.zero,
+                  placeholder: (context, url) => const SkeletonBox(),
                   imageUrl: photos[i].photoUrl,
                   width: 150,
                   height: 110,

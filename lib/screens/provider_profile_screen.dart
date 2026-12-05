@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../widgets/skeleton.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
@@ -321,6 +322,7 @@ class _Avatar extends StatelessWidget {
       child: imageUrl != null && imageUrl!.isNotEmpty
           ? CachedNetworkImage(
               fadeInDuration: Duration.zero,
+              placeholder: (context, url) => const SkeletonBox(),
               imageUrl: imageUrl!,
               width: 80,
               height: 80,
@@ -543,6 +545,7 @@ class _ServiceRow extends StatelessWidget {
             child: imageUrl != null && imageUrl!.isNotEmpty
                 ? CachedNetworkImage(
                     fadeInDuration: Duration.zero,
+                    placeholder: (context, url) => const SkeletonBox(),
                     imageUrl: imageUrl!,
                     width: 54,
                     height: 54,

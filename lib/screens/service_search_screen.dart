@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../widgets/skeleton.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/services/api_service.dart';
 import '../l10n/app_localizations.dart';
@@ -375,6 +376,7 @@ class _SearchResultRow extends StatelessWidget {
                 child: service.image != null && service.image!.isNotEmpty
                     ? CachedNetworkImage(
                         fadeInDuration: Duration.zero,
+                        placeholder: (context, url) => const SkeletonBox(),
                         imageUrl: service.image!,
                         width: 36,
                         height: 36,

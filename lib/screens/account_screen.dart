@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../widgets/skeleton.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../core/services/token_storage.dart';
@@ -183,6 +184,8 @@ class _AccountScreenState extends State<AccountScreen> {
                         child: _user?.photoUrl != null
                             ? CachedNetworkImage(
                                 fadeInDuration: Duration.zero,
+                                placeholder: (context, url) =>
+                                    const SkeletonBox(),
                                 imageUrl: _user!.photoUrl!,
                                 width: 60,
                                 height: 60,

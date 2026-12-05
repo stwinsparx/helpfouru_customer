@@ -180,13 +180,18 @@ class ApiService {
   /// returned as errors and are not retried.
   Future<Response> _executeWithRetry(
     Future<Response> Function() requestFn, {
-    int maxAttempts = 2,
+    // 1 try + up to 3 automatic retries.
+    int maxAttempts = 4,
+    bool idempotent = false,
   }) async {
     for (var attempt = 1; ; attempt++) {
       try {
         return await requestFn();
       } on DioException catch (e) {
-        if (attempt >= maxAttempts || !_isRetryableNetworkError(e)) {
+        final retryable =
+            _isRetryableNetworkError(e) ||
+            (idempotent && (e.response?.statusCode ?? 0) >= 500);
+        if (attempt >= maxAttempts || !retryable) {
           throw _handleNetworkError(e);
         }
 
@@ -205,12 +210,14 @@ class ApiService {
     Map<String, dynamic>? queryParameters,
     Options? options,
   }) {
+    // GET is safe to repeat, so server errors (5xx) are retried too.
     return _executeWithRetry(
       () => _dio.get(
         endpoint,
         queryParameters: queryParameters,
         options: options,
       ),
+      idempotent: true,
     );
   }
 

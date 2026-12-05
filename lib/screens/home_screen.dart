@@ -1407,6 +1407,8 @@ class _Header extends StatelessWidget {
                       child: user?.photoUrl != null
                           ? CachedNetworkImage(
                               fadeInDuration: Duration.zero,
+                              placeholder: (context, url) =>
+                                  const SkeletonBox(),
                               imageUrl: user!.photoUrl!,
                               width: 38,
                               height: 38,
