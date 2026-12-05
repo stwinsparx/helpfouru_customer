@@ -346,10 +346,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ),
 
               if (provider != null)
-                _ProviderCard(
-                  provider: provider,
-                  isCompleted: order.isCompleted,
-                ),
+                _ProviderCard(provider: provider, isLocked: order.isFinished),
 
               if (result.beforeWorkPhotos.isNotEmpty ||
                   result.afterWorkPhotos.isNotEmpty)
@@ -974,15 +971,16 @@ class _SubOrderSummaryRow extends StatelessWidget {
 }
 
 class _ProviderCard extends StatelessWidget {
-  const _ProviderCard({required this.provider, this.isCompleted = false});
+  const _ProviderCard({required this.provider, this.isLocked = false});
 
   final OrderDetailProvider provider;
 
-  /// Once the job is done there's no reason to keep contacting the
-  /// provider directly — the phone number is blurred and the "Call" action
+  /// Once the order has reached a terminal state (completed *or*
+  /// cancelled) there's no reason to keep contacting the provider
+  /// directly — the phone number is blurred and the "Call" action
   /// disabled rather than removed outright, so it's still clear a number
-  /// was on file without it being usable/readable after completion.
-  final bool isCompleted;
+  /// was on file without it being usable/readable afterward.
+  final bool isLocked;
 
   @override
   Widget build(BuildContext context) {
@@ -1042,7 +1040,7 @@ class _ProviderCard extends StatelessWidget {
           ),
           if (provider.phone != null && provider.phone!.isNotEmpty)
             GestureDetector(
-              onTap: isCompleted
+              onTap: isLocked
                   ? null
                   : () => launchPhoneDialer(context, provider.phone!),
               child: Container(
@@ -1051,7 +1049,7 @@ class _ProviderCard extends StatelessWidget {
                   vertical: 9,
                 ),
                 decoration: BoxDecoration(
-                  color: isCompleted
+                  color: isLocked
                       ? const Color(0xFFEDF1F4)
                       : const Color(0xFFE6F7EF),
                   borderRadius: BorderRadius.circular(8),
@@ -1059,16 +1057,12 @@ class _ProviderCard extends StatelessWidget {
                 child: Row(
                   children: [
                     FaIcon(
-                      isCompleted
-                          ? FontAwesomeIcons.lock
-                          : FontAwesomeIcons.phone,
+                      isLocked ? FontAwesomeIcons.lock : FontAwesomeIcons.phone,
                       size: 12,
-                      color: isCompleted
-                          ? AppColors.muted
-                          : AppColors.greenDark,
+                      color: isLocked ? AppColors.muted : AppColors.greenDark,
                     ),
                     const SizedBox(width: 5),
-                    if (isCompleted)
+                    if (isLocked)
                       ImageFiltered(
                         imageFilter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
                         child: Text(

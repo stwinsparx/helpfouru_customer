@@ -52,18 +52,25 @@ enum OrderDateFilter {
   }
 }
 
+/// Sort order applied to the (already date-filtered) orders list, by their
+/// scheduled booking date.
+enum OrderSortOrder { ascending, descending }
+
 /// The result of [showOrderDateFilterSheet] — which range was picked, plus
-/// the explicit bounds when that range is [OrderDateFilter.custom].
+/// the explicit bounds when that range is [OrderDateFilter.custom], and the
+/// chosen sort order.
 class OrderDateFilterResult {
   const OrderDateFilterResult({
     required this.filter,
     this.customStart,
     this.customEnd,
+    this.sortOrder = OrderSortOrder.descending,
   });
 
   final OrderDateFilter filter;
   final DateTime? customStart;
   final DateTime? customEnd;
+  final OrderSortOrder sortOrder;
 }
 
 /// Bottom sheet for filtering the orders list by order date. Returns `null`
@@ -74,6 +81,7 @@ Future<OrderDateFilterResult?> showOrderDateFilterSheet(
   required OrderDateFilter current,
   DateTime? currentStart,
   DateTime? currentEnd,
+  OrderSortOrder currentSortOrder = OrderSortOrder.descending,
 }) {
   return showModalBottomSheet<OrderDateFilterResult?>(
     context: context,
@@ -84,6 +92,7 @@ Future<OrderDateFilterResult?> showOrderDateFilterSheet(
       current: current,
       currentStart: currentStart,
       currentEnd: currentEnd,
+      currentSortOrder: currentSortOrder,
     ),
   );
 }
@@ -93,11 +102,13 @@ class _OrderDateFilterSheet extends StatefulWidget {
     required this.current,
     this.currentStart,
     this.currentEnd,
+    this.currentSortOrder = OrderSortOrder.descending,
   });
 
   final OrderDateFilter current;
   final DateTime? currentStart;
   final DateTime? currentEnd;
+  final OrderSortOrder currentSortOrder;
 
   @override
   State<_OrderDateFilterSheet> createState() => _OrderDateFilterSheetState();
@@ -105,6 +116,7 @@ class _OrderDateFilterSheet extends StatefulWidget {
 
 class _OrderDateFilterSheetState extends State<_OrderDateFilterSheet> {
   late OrderDateFilter _selected = widget.current;
+  late OrderSortOrder _sortOrder = widget.currentSortOrder;
   DateTime? _start;
   DateTime? _end;
 
@@ -166,6 +178,7 @@ class _OrderDateFilterSheetState extends State<_OrderDateFilterSheet> {
         filter: _selected,
         customStart: _selected == OrderDateFilter.custom ? _start : null,
         customEnd: _selected == OrderDateFilter.custom ? _end : null,
+        sortOrder: _sortOrder,
       ),
     );
   }
@@ -231,7 +244,32 @@ class _OrderDateFilterSheetState extends State<_OrderDateFilterSheet> {
                           setState(() => _selected = filter);
                         },
                       ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 10),
+                    Text(
+                      l10n.sortByScheduledDateTitle,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    _DateFilterRow(
+                      label: l10n.sortAscendingLabel,
+                      value: null,
+                      selected: _sortOrder == OrderSortOrder.ascending,
+                      onTap: () =>
+                          setState(() => _sortOrder = OrderSortOrder.ascending),
+                    ),
+                    _DateFilterRow(
+                      label: l10n.sortDescendingLabel,
+                      value: null,
+                      selected: _sortOrder == OrderSortOrder.descending,
+                      onTap: () => setState(
+                        () => _sortOrder = OrderSortOrder.descending,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     PrimaryButton(
                       label: l10n.applyFilterLabel,
                       onTap: canApply ? _apply : null,
