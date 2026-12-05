@@ -714,6 +714,32 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     showInstantPill: state.bookingType == BookingType.instant,
                     instantLabel: l10n.orderTypeInstant,
                   ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Divider(height: 1, color: AppColors.line),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l10n.payableLabel,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        feesReady ? '₹${state.payable}' : '—',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.success,
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),

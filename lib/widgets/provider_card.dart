@@ -437,20 +437,47 @@ class _CartButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: AppColors.green,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            width: 46,
-            height: 42,
-            alignment: Alignment.center,
-            child: const FaIcon(
-              FontAwesomeIcons.cartPlus,
-              size: 16,
-              color: Colors.white,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: AppGradients.primaryButton,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x380BA360),
+              blurRadius: 12,
+              offset: Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.fromLTRB(12, 0, 15, 0),
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const FaIcon(
+                    FontAwesomeIcons.cartShopping,
+                    size: 12,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    AppLocalizations.of(context).bookNow,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.2,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

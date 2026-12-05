@@ -73,6 +73,22 @@ class _BookingScreenState extends State<BookingScreen> {
   /// `GET /customer/slots` — never hardcoded, since the set (and its count,
   /// including zero) can change at any time from the admin panel.
   bool _isLoadingSlots = false;
+
+  /// Slots shown before the customer taps "View all" (two rows of three).
+  static const _collapsedSlotCount = 6;
+  bool _showAllSlots = false;
+
+  /// The slots to render: the first two rows, unless the customer expanded
+  /// the list or the selected slot sits below the fold.
+  List<BookingSlot> _visibleSlots(String? selectedLabel) {
+    if (_showAllSlots || _bookingSlots.length <= _collapsedSlotCount) {
+      return _bookingSlots;
+    }
+    final selIndex = _bookingSlots.indexWhere((s) => s.label == selectedLabel);
+    if (selIndex >= _collapsedSlotCount) return _bookingSlots;
+    return _bookingSlots.take(_collapsedSlotCount).toList();
+  }
+
   List<BookingSlot> _bookingSlots = const [];
   String? _bookingSlotsError;
 
@@ -803,95 +819,132 @@ class _BookingScreenState extends State<BookingScreen> {
                         ),
                       )
                     else
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: _bookingSlots.length,
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 3,
-                              mainAxisSpacing: 8,
-                              crossAxisSpacing: 8,
-                              // Labels are a full range (e.g. "9:00 AM -
-                              // 10:00 AM") and can wrap to 2 lines, plus a
-                              // "Passed" caption below for past slots — a
-                              // squatter cell than the old single-line,
-                              // fixed slot list needed.
-                              childAspectRatio: 1.35,
-                            ),
-                        itemBuilder: (_, i) {
-                          final slot = _bookingSlots[i];
-                          final selected = state.slot == slot.label;
-                          final isBooked = _bookedSlots.contains(slot.label);
-                          final isDisabled = isBooked || slot.isPast;
-                          return GestureDetector(
-                            onTap: !isDisabled
-                                ? () => state.selectSlot(slot.label)
-                                : () => showAppToast(
-                                    context,
-                                    l10n.slotUnavailableToast,
-                                  ),
-                            child: Container(
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isDisabled
-                                    ? const Color(0xFFF2F4F6)
-                                    : (selected
-                                          ? AppColors.mint
-                                          : Colors.white),
-                                border: Border.all(
-                                  color: isDisabled
-                                      ? const Color(0xFFE2E6EA)
-                                      : (selected
-                                            ? const Color(0xFFC5EBD8)
-                                            : AppColors.line),
+                      Column(
+                        children: [
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: _visibleSlots(state.slot).length,
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: 3,
+                                  mainAxisSpacing: 8,
+                                  crossAxisSpacing: 8,
+                                  // Labels are a full range (e.g. "9:00 AM -
+                                  // 10:00 AM") and can wrap to 2 lines, plus a
+                                  // "Passed" caption below for past slots — a
+                                  // squatter cell than the old single-line,
+                                  // fixed slot list needed.
+                                  childAspectRatio: 1.35,
                                 ),
-                                borderRadius: BorderRadius.circular(9),
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    slot.label,
-                                    textAlign: TextAlign.center,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      height: 1.15,
-                                      fontWeight: selected
-                                          ? FontWeight.w800
-                                          : FontWeight.w600,
-                                      color: isDisabled
-                                          ? const Color(0xFFA6AEB6)
-                                          : (selected
-                                                ? AppColors.greenDark
-                                                : AppColors.ink),
-                                      decoration: isDisabled
-                                          ? TextDecoration.lineThrough
-                                          : TextDecoration.none,
-                                    ),
-                                  ),
-                                  if (slot.isPast && !isBooked) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      l10n.slotPassedLabel,
-                                      style: const TextStyle(
-                                        fontSize: 8.5,
-                                        color: Color(0xFFA6AEB6),
+                            itemBuilder: (_, i) {
+                              final slot = _visibleSlots(state.slot)[i];
+                              final selected = state.slot == slot.label;
+                              final isBooked = _bookedSlots.contains(
+                                slot.label,
+                              );
+                              final isDisabled = isBooked || slot.isPast;
+                              return GestureDetector(
+                                onTap: !isDisabled
+                                    ? () => state.selectSlot(slot.label)
+                                    : () => showAppToast(
+                                        context,
+                                        l10n.slotUnavailableToast,
                                       ),
+                                child: Container(
+                                  alignment: Alignment.center,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDisabled
+                                        ? const Color(0xFFF2F4F6)
+                                        : (selected
+                                              ? AppColors.mint
+                                              : Colors.white),
+                                    border: Border.all(
+                                      color: isDisabled
+                                          ? const Color(0xFFE2E6EA)
+                                          : (selected
+                                                ? const Color(0xFFC5EBD8)
+                                                : AppColors.line),
+                                    ),
+                                    borderRadius: BorderRadius.circular(9),
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        slot.label,
+                                        textAlign: TextAlign.center,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          height: 1.15,
+                                          fontWeight: selected
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                          color: isDisabled
+                                              ? const Color(0xFFA6AEB6)
+                                              : (selected
+                                                    ? AppColors.greenDark
+                                                    : AppColors.ink),
+                                          decoration: isDisabled
+                                              ? TextDecoration.lineThrough
+                                              : TextDecoration.none,
+                                        ),
+                                      ),
+                                      if (slot.isPast && !isBooked) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          l10n.slotPassedLabel,
+                                          style: const TextStyle(
+                                            fontSize: 8.5,
+                                            color: Color(0xFFA6AEB6),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          if (_bookingSlots.length > _collapsedSlotCount)
+                            GestureDetector(
+                              onTap: () => setState(
+                                () => _showAllSlots = !_showAllSlots,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    if (!_showAllSlots)
+                                      Text(
+                                        l10n.viewAll,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.blue,
+                                        ),
+                                      ),
+                                    const SizedBox(width: 6),
+                                    FaIcon(
+                                      _showAllSlots
+                                          ? FontAwesomeIcons.chevronUp
+                                          : FontAwesomeIcons.chevronDown,
+                                      size: 11,
+                                      color: AppColors.blue,
                                     ),
                                   ],
-                                ],
+                                ),
                               ),
                             ),
-                          );
-                        },
+                        ],
                       ),
                   ],
                 ),

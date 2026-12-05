@@ -133,6 +133,22 @@ class CategoryTile extends StatelessWidget {
     );
   }
 
+  /// Local SVG for this tile, or a neutral glyph when no asset was given
+  /// (e.g. sub-categories that only have a remote image).
+  Widget _localIcon() {
+    final asset = localIconAsset;
+    if (asset == null || asset.isEmpty) {
+      return const Center(
+        child: FaIcon(
+          FontAwesomeIcons.screwdriverWrench,
+          size: 22,
+          color: AppColors.muted,
+        ),
+      );
+    }
+    return SvgPicture.asset(asset, fit: BoxFit.contain);
+  }
+
   Widget _buildIcon() {
     if (iconWidget != null) return iconWidget!;
     if (iconUrl != null && iconUrl!.isNotEmpty) {
@@ -141,18 +157,11 @@ class CategoryTile extends StatelessWidget {
         width: 80,
         height: 80,
         fit: BoxFit.cover,
-        errorWidget: (context, url, error) => SizedBox(
-          width: 48,
-          height: 48,
-          child: SvgPicture.asset(localIconAsset!, fit: BoxFit.contain),
-        ),
+        errorWidget: (context, url, error) =>
+            SizedBox(width: 48, height: 48, child: _localIcon()),
       );
     }
-    return SizedBox(
-      width: 48,
-      height: 48,
-      child: SvgPicture.asset(localIconAsset!, fit: BoxFit.contain),
-    );
+    return SizedBox(width: 48, height: 48, child: _localIcon());
   }
 }
 

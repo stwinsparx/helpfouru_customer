@@ -132,83 +132,177 @@ class _AccountScreenState extends State<AccountScreen> {
             ),
             const SizedBox(height: 14),
 
-            AppCard(
-              radius: 16,
-              child: Row(
+            // Profile hero: gradient card with avatar, details and edit pill.
+            Container(
+              padding: const EdgeInsets.all(16),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                gradient: AppGradients.hero,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33086B3F),
+                    blurRadius: 18,
+                    offset: Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Stack(
                 children: [
-                  Container(
-                    width: 52,
-                    height: 52,
-                    alignment: Alignment.center,
-                    clipBehavior: Clip.antiAlias,
-                    decoration: BoxDecoration(
-                      gradient: AppGradients.avatar,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: _user?.photoUrl != null
-                        ? CachedNetworkImage(
-                            imageUrl: _user!.photoUrl!,
-                            width: 52,
-                            height: 52,
-                            fit: BoxFit.cover,
-                            errorWidget: (context, url, error) => Text(
-                              _user?.initials ?? '?',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          )
-                        : Text(
-                            _user?.initials ?? '?',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _user?.name ?? l10n.guestName,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          [
-                            if (_user?.phone.isNotEmpty ?? false) _user!.phone,
-                            if (_user?.email.isNotEmpty ?? false) _user!.email,
-                          ].join(' · '),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => _openPersonalInfo(context),
-                    child: Text(
-                      l10n.edit,
-                      style: const TextStyle(
-                        color: AppColors.blue,
-                        fontWeight: FontWeight.w700,
+                  Positioned(
+                    top: -40,
+                    right: -30,
+                    child: Container(
+                      width: 130,
+                      height: 130,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Color(0x1FFFFFFF),
                       ),
                     ),
+                  ),
+                  Positioned(
+                    bottom: -46,
+                    left: -24,
+                    child: Container(
+                      width: 96,
+                      height: 96,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Color(0x14FFFFFF),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Container(
+                        width: 60,
+                        height: 60,
+                        alignment: Alignment.center,
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: Colors.white, width: 3),
+                        ),
+                        child: _user?.photoUrl != null
+                            ? CachedNetworkImage(
+                                imageUrl: _user!.photoUrl!,
+                                width: 60,
+                                height: 60,
+                                fit: BoxFit.cover,
+                                errorWidget: (context, url, error) => Text(
+                                  _user?.initials ?? '?',
+                                  style: const TextStyle(
+                                    color: AppColors.greenDark,
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              )
+                            : Text(
+                                _user?.initials ?? '?',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _user?.name ?? l10n.guestName,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              [
+                                if (_user?.phone.isNotEmpty ?? false)
+                                  _user!.phone,
+                                if (_user?.email.isNotEmpty ?? false)
+                                  _user!.email,
+                              ].join(' · '),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: Color(0xDDFFFFFF),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => _openPersonalInfo(context),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            l10n.edit,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.greenDark,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 14),
+
+            // Quick shortcuts to the most-used account screens.
+            Row(
+              children: [
+                _QuickTile(
+                  icon: FontAwesomeIcons.receipt,
+                  label: l10n.navOrders,
+                  tint: AppColors.mint,
+                  iconColor: AppColors.greenDark,
+                  onTap: () => AppShell.goToTab(context, 1),
+                ),
+                const SizedBox(width: 10),
+                _QuickTile(
+                  icon: FontAwesomeIcons.locationDot,
+                  label: l10n.savedAddressesTitle,
+                  tint: AppColors.iceBlue,
+                  iconColor: AppColors.blue,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const SavedAddressesScreen(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                _QuickTile(
+                  icon: FontAwesomeIcons.heart,
+                  label: l10n.helpAndSupportTitle,
+                  tint: const Color(0xFFFFF4D6),
+                  iconColor: const Color(0xFFB7791F),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const HelpSupportScreen(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
 
             Container(
               decoration: BoxDecoration(
@@ -224,16 +318,6 @@ class _AccountScreenState extends State<AccountScreen> {
                     title: l10n.personalInformationTitle,
                     subtitle: l10n.personalInformationSubtitle,
                     onTap: () => _openPersonalInfo(context),
-                  ),
-                  _AccountItem(
-                    icon: FontAwesomeIcons.locationDot,
-                    title: l10n.savedAddressesTitle,
-                    subtitle: l10n.savedAddressesSubtitle,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const SavedAddressesScreen(),
-                      ),
-                    ),
                   ),
                   _AccountItem(
                     icon: FontAwesomeIcons.bell,
@@ -253,16 +337,6 @@ class _AccountScreenState extends State<AccountScreen> {
                     subtitle: l10n.privacyPolicySubtitle,
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const PrivacyScreen()),
-                    ),
-                  ),
-                  _AccountItem(
-                    icon: FontAwesomeIcons.heart,
-                    title: l10n.helpAndSupportTitle,
-                    subtitle: l10n.helpAndSupportSubtitle,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const HelpSupportScreen(),
-                      ),
                     ),
                   ),
                   _AccountItem(
@@ -286,6 +360,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     title: l10n.logoutTitle,
                     subtitle: l10n.logoutSubtitle,
                     isLast: true,
+                    danger: true,
                     onTap: () => _confirmLogout(context),
                   ),
                 ],
@@ -329,9 +404,11 @@ class _AccountItem extends StatelessWidget {
     required this.subtitle,
     this.onTap,
     this.isLast = false,
+    this.danger = false,
   });
 
   final FaIconData icon;
+  final bool danger;
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
@@ -351,14 +428,20 @@ class _AccountItem extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 30,
-              height: 30,
+              width: 34,
+              height: 34,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: const Color(0xFFEAF1FE),
-                borderRadius: BorderRadius.circular(9),
+                color: danger
+                    ? const Color(0xFFFDE9E9)
+                    : const Color(0xFFEAF1FE),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: FaIcon(icon, size: 13, color: AppColors.blue),
+              child: FaIcon(
+                icon,
+                size: 13,
+                color: danger ? AppColors.danger : AppColors.blue,
+              ),
             ),
             const SizedBox(width: 11),
             Expanded(
@@ -389,6 +472,72 @@ class _AccountItem extends StatelessWidget {
               color: Color(0xFFA4B0BD),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Square shortcut tile under the profile hero.
+class _QuickTile extends StatelessWidget {
+  const _QuickTile({
+    required this.icon,
+    required this.label,
+    required this.tint,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  final FaIconData icon;
+  final String label;
+  final Color tint;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+            decoration: BoxDecoration(
+              border: Border.all(color: AppColors.line),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: tint,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: FaIcon(icon, size: 16, color: iconColor),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                    height: 1.2,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
