@@ -1,17 +1,15 @@
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+
 import '../core/services/api_service.dart';
 import '../l10n/app_localizations.dart';
 import '../models/order.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 
-/// Opens order tracking as a tall draggable bottom sheet over whatever
-/// screen is currently shown (in practice always [OrderDetailScreen]),
-/// instead of pushing a separate full page — the tracking timeline and the
-/// order's own details are the same underlying order, so they read as one
-/// screen with an overlay rather than two hops in the nav stack.
+/// Opens order tracking in a draggable bottom sheet.
 Future<void> showOrderTrackingSheet(BuildContext context, int orderId) {
   return showModalBottomSheet<void>(
     context: context,
@@ -22,14 +20,21 @@ Future<void> showOrderTrackingSheet(BuildContext context, int orderId) {
       minChildSize: 0.5,
       maxChildSize: 0.95,
       expand: false,
-      builder: (context, scrollController) =>
-          _TrackingSheet(orderId: orderId, scrollController: scrollController),
+      builder: (context, scrollController) {
+        return _TrackingSheet(
+          orderId: orderId,
+          scrollController: scrollController,
+        );
+      },
     ),
   );
 }
 
 class _TrackingSheet extends StatefulWidget {
-  const _TrackingSheet({required this.orderId, required this.scrollController});
+  const _TrackingSheet({
+    required this.orderId,
+    required this.scrollController,
+  });
 
   final int orderId;
   final ScrollController scrollController;
@@ -39,7 +44,8 @@ class _TrackingSheet extends StatefulWidget {
 }
 
 class _TrackingSheetState extends State<_TrackingSheet> {
-  final _apiService = ApiService();
+  final ApiService _apiService = ApiService();
+
   bool _isLoading = true;
   OrderTrackingResult? _result;
 
@@ -54,17 +60,25 @@ class _TrackingSheetState extends State<_TrackingSheet> {
       final response = await _apiService.get(
         '/customer/orders/${widget.orderId}/track',
       );
-      if (response.statusCode == 200 && response.data['is_success'] == true) {
-        setState(
-          () => _result = OrderTrackingResult.fromJson(
-            response.data['data'] as Map<String, dynamic>,
-          ),
-        );
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200 &&
+          response.data['is_success'] == true) {
+        final data = response.data['data'] as Map<String, dynamic>;
+
+        setState(() {
+          _result = OrderTrackingResult.fromJson(data);
+        });
       }
     } catch (e) {
       debugPrint('Order tracking API error: $e');
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -75,11 +89,15 @@ class _TrackingSheetState extends State<_TrackingSheet> {
     return Container(
       decoration: const BoxDecoration(
         color: AppColors.screenBg,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(22),
+        ),
       ),
       child: Column(
         children: [
           const SizedBox(height: 10),
+
+          // Bottom sheet drag handle.
           Container(
             width: 36,
             height: 4,
@@ -88,6 +106,8 @@ class _TrackingSheetState extends State<_TrackingSheet> {
               borderRadius: BorderRadius.circular(2),
             ),
           ),
+
+          // Header.
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
             child: Row(
@@ -113,18 +133,27 @@ class _TrackingSheetState extends State<_TrackingSheet> {
               ],
             ),
           ),
-          Expanded(child: _buildBody(context, l10n)),
+
+          Expanded(
+            child: _buildBody(context, l10n),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildBody(BuildContext context, AppLocalizations l10n) {
+  Widget _buildBody(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
     }
 
     final result = _result;
+
     if (result == null) {
       return ListView(
         controller: widget.scrollController,
@@ -136,7 +165,10 @@ class _TrackingSheetState extends State<_TrackingSheet> {
               child: Text(
                 l10n.orderTrackingUnavailable,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.muted,
+                ),
               ),
             ),
           ),
@@ -147,14 +179,20 @@ class _TrackingSheetState extends State<_TrackingSheet> {
     final order = result.order;
     final provider = result.provider;
     final steps = result.timeline;
-    final done = steps.where((s) => s.completed && !s.current).length;
-    final progress = steps.isEmpty ? 0.0 : done / steps.length;
+
+    final completedCount = steps
+        .where((step) => step.completed && !step.current)
+        .length;
+
+    final progress = steps.isEmpty
+        ? 0.0
+        : (completedCount / steps.length).clamp(0.0, 1.0);
 
     return ListView(
       controller: widget.scrollController,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        // Hero: order number, service, status and a progress bar that fills.
+        // Order summary card.
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -198,96 +236,119 @@ class _TrackingSheetState extends State<_TrackingSheet> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      order.statusLabel,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        color: AppColors.greenDark,
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        order.statusLabel,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.greenDark,
+                        ),
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: progress),
-                duration: const Duration(milliseconds: 900),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, _) => ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: value,
-                    minHeight: 6,
-                    backgroundColor: Colors.white.withValues(alpha: 0.25),
-                    valueColor: const AlwaysStoppedAnimation(Colors.white),
+
+              const SizedBox(height: 16),
+
+              // Order progress.
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(
+                    begin: 0,
+                    end: progress,
                   ),
+                  duration: const Duration(milliseconds: 900),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, _) {
+                    return LinearProgressIndicator(
+                      value: value,
+                      minHeight: 6,
+                      backgroundColor: Colors.white.withValues(
+                        alpha: 0.25,
+                      ),
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        Colors.white,
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
           ),
         ),
 
+        // Provider information.
         if (provider != null) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           AppCard(
             radius: 14,
             child: Row(
               children: [
                 Container(
-                  width: 40,
-                  height: 40,
+                  width: 44,
+                  height: 44,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     gradient: AppGradients.providerAvatar,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child:
-                      provider.profileImage != null &&
+                  child: provider.profileImage != null &&
                           provider.profileImage!.isNotEmpty
                       ? CachedNetworkImage(
                           imageUrl: provider.profileImage!,
-                          width: 40,
-                          height: 40,
+                          width: 44,
+                          height: 44,
                           fit: BoxFit.cover,
-                          errorWidget: (context, url, error) => const FaIcon(
-                            FontAwesomeIcons.userGear,
-                            size: 15,
-                            color: AppColors.blueDark,
-                          ),
+                          errorWidget: (context, url, error) {
+                            return const FaIcon(
+                              FontAwesomeIcons.userGear,
+                              size: 16,
+                              color: AppColors.blueDark,
+                            );
+                          },
                         )
                       : const FaIcon(
                           FontAwesomeIcons.userGear,
-                          size: 15,
+                          size: 16,
                           color: AppColors.blueDark,
                         ),
                 ),
+
                 const SizedBox(width: 12),
+
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         provider.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w800,
                           color: AppColors.ink,
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 4),
                       Text(
                         order.statusLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 11.5,
                           color: AppColors.muted,
@@ -296,13 +357,17 @@ class _TrackingSheetState extends State<_TrackingSheet> {
                     ],
                   ),
                 ),
-                if (provider.phone != null && provider.phone!.isNotEmpty)
+
+                if (provider.phone != null &&
+                    provider.phone!.isNotEmpty)
                   GestureDetector(
-                    onTap: () => launchPhoneDialer(context, provider.phone!),
+                    onTap: () {
+                      launchPhoneDialer(context, provider.phone!);
+                    },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
+                        horizontal: 13,
+                        vertical: 11,
                       ),
                       decoration: BoxDecoration(
                         color: AppColors.mint,
@@ -310,7 +375,7 @@ class _TrackingSheetState extends State<_TrackingSheet> {
                       ),
                       child: const FaIcon(
                         FontAwesomeIcons.phone,
-                        size: 13,
+                        size: 14,
                         color: AppColors.greenDark,
                       ),
                     ),
@@ -320,7 +385,9 @@ class _TrackingSheetState extends State<_TrackingSheet> {
           ),
         ],
 
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
+
+        // Tracking timeline.
         AppCard(
           radius: 14,
           child: _AnimatedTimeline(
@@ -334,16 +401,17 @@ class _TrackingSheetState extends State<_TrackingSheet> {
   }
 }
 
+/// Formats the tracking timestamp.
 String _formatTrackingTime(DateTime dt) {
   final local = dt.toLocal();
   final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
   final minute = local.minute.toString().padLeft(2, '0');
   final period = local.hour >= 12 ? 'PM' : 'AM';
+
   return '$hour:$minute $period';
 }
 
-/// Timeline whose steps fade and slide in one after another, whose connector
-/// lines grow down to the next step, and whose current step pulses.
+/// Order tracking timeline.
 class _AnimatedTimeline extends StatefulWidget {
   const _AnimatedTimeline({
     required this.steps,
@@ -361,236 +429,237 @@ class _AnimatedTimeline extends StatefulWidget {
 
 class _AnimatedTimelineState extends State<_AnimatedTimeline>
     with TickerProviderStateMixin {
-  late final AnimationController _enter = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  )..forward();
+  late final AnimationController _entryController;
+  late final AnimationController _pulseController;
 
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1500),
-  )..repeat();
+  @override
+  void initState() {
+    super.initState();
+
+    _entryController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..forward();
+
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedTimeline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.steps.length != widget.steps.length) {
+      _entryController.forward(from: 0);
+    }
+  }
 
   @override
   void dispose() {
-    _enter.dispose();
-    _pulse.dispose();
+    _entryController.dispose();
+    _pulseController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final steps = widget.steps;
-    final n = steps.length;
-    // The index the order has reached: the current step, else the last done one.
-    var reached = steps.indexWhere((s) => s.current);
-    if (reached < 0) reached = steps.lastIndexWhere((s) => s.completed);
-    if (reached < 0) reached = 0;
-    // Runs top to bottom: each line fills in its own slice of time up to the
-    // dot of the reached step, and the dots pop in along the way.
-    final span = reached == 0 ? 1 : reached;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: List.generate(n, (i) {
-        final step = steps[i];
-        final dotStart = (i / span * 0.85).clamp(0.0, 0.85);
-        final entrance = _enter.drive(
-          CurveTween(
-            curve: Interval(
-              dotStart,
-              (dotStart + 0.15).clamp(0.0, 1.0),
-              curve: Curves.easeOutCubic,
+
+    if (steps.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Center(
+          child: Text(
+            'No tracking updates available',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: AppColors.muted,
             ),
           ),
-        );
-        final line = i < reached
-            ? _enter.drive(
-                CurveTween(
-                  curve: Interval(
-                    (i / span * 0.85).clamp(0.0, 1.0),
-                    ((i + 1) / span * 0.85).clamp(0.0, 1.0),
-                    curve: Curves.easeInOut,
-                  ),
-                ),
-              )
-            : kAlwaysDismissedAnimation;
-        return _TimelineStep(
-          title: step.label,
-          subtitle: step.timestamp != null
-              ? _formatTrackingTime(step.timestamp!)
-              : (step.current ? widget.inProgressLabel : widget.pendingLabel),
-          kind: step.completed && !step.current ? 0 : (step.current ? 1 : 2),
-          icon: step.completed && !step.current
-              ? FontAwesomeIcons.check
-              : FontAwesomeIcons.circle,
-          isLast: i == n - 1,
-          entrance: entrance,
-          line: line,
-          pulse: _pulse,
-        );
-      }),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(bottom: 22),
+          child: Text(
+            'ORDER JOURNEY',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1.1,
+              color: AppColors.muted,
+            ),
+          ),
+        ),
+
+        ...List.generate(steps.length, (index) {
+          final step = steps[index];
+
+          final start = (index * 0.12).clamp(0.0, 0.72);
+          final end = (start + 0.28).clamp(0.0, 1.0);
+
+          final entrance = CurvedAnimation(
+            parent: _entryController,
+            curve: Interval(
+              start,
+              end,
+              curve: Curves.easeOutCubic,
+            ),
+          );
+
+          final isCompleted = step.completed && !step.current;
+          final isCurrent = step.current;
+
+          return _TimelineStep(
+            key: ValueKey('tracking_step_$index'),
+            title: step.label,
+            subtitle: step.timestamp != null
+                ? _formatTrackingTime(step.timestamp!)
+                : isCurrent
+                    ? widget.inProgressLabel
+                    : widget.pendingLabel,
+            kind: isCompleted ? 0 : (isCurrent ? 1 : 2),
+            isLast: index == steps.length - 1,
+            entrance: entrance,
+            pulse: _pulseController,
+          );
+        }),
+      ],
     );
   }
 }
 
+/// Individual timeline row.
 class _TimelineStep extends StatelessWidget {
   const _TimelineStep({
+    super.key,
     required this.title,
     required this.subtitle,
     required this.kind,
-    required this.icon,
     required this.isLast,
     required this.entrance,
-    required this.line,
     required this.pulse,
   });
 
   final String title;
   final String subtitle;
-  final int kind; // 0 done, 1 current, 2 pending
-  final FaIconData icon;
+
+  /// 0 = completed, 1 = current, 2 = pending.
+  final int kind;
+
   final bool isLast;
   final Animation<double> entrance;
-
-  /// Fill of the connector below this dot, 0 to 1.
-  final Animation<double> line;
   final Animation<double> pulse;
 
   @override
   Widget build(BuildContext context) {
-    final done = kind == 0;
-    final current = kind == 1;
-    final lit = done || current;
+    final isCompleted = kind == 0;
+    final isCurrent = kind == 1;
+    final isActive = isCompleted || isCurrent;
 
-    // Done and current steps get a green gradient disc with a soft glow;
-    // pending steps stay a flat grey disc.
-    final dot = Container(
-      width: 30,
-      height: 30,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: lit ? AppGradients.primaryButton : null,
-        color: lit ? null : const Color(0xFFDCE5EC),
-        boxShadow: lit
-            ? const [
-                BoxShadow(
-                  color: Color(0x3300A35A),
-                  blurRadius: 8,
-                  offset: Offset(0, 3),
-                ),
-              ]
-            : null,
-      ),
-      child: FaIcon(
-        icon,
-        size: done ? 12 : 10,
-        color: lit ? Colors.white : AppColors.muted,
-      ),
+    final Color activeColor = AppColors.green;
+    const Color pendingColor = Color(0xFFDCE5EC);
+
+    final marker = _buildMarker(
+      isCompleted: isCompleted,
+      isCurrent: isCurrent,
+      activeColor: activeColor,
+      pendingColor: pendingColor,
     );
 
-    final marker = current
-        ? Stack(
-            alignment: Alignment.center,
-            clipBehavior: Clip.none,
-            children: [
-              AnimatedBuilder(
-                animation: pulse,
-                builder: (context, _) => Container(
-                  width: 30 + 18 * pulse.value,
-                  height: 30 + 18 * pulse.value,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppColors.green.withValues(
-                      alpha: 0.28 * (1 - pulse.value),
-                    ),
-                  ),
-                ),
-              ),
-              dot,
-            ],
-          )
-        : dot;
-
-    return IntrinsicHeight(
-      child: FadeTransition(
-        opacity: entrance,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0.08, 0),
-            end: Offset.zero,
-          ).animate(entrance),
+    return FadeTransition(
+      opacity: entrance,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0.035, 0),
+          end: Offset.zero,
+        ).animate(entrance),
+        child: IntrinsicHeight(
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Column(
-                children: [
-                  // Pops in as the step appears.
-                  ScaleTransition(scale: entrance, child: marker),
-                  if (!isLast)
-                    Expanded(
-                      child: AnimatedBuilder(
-                        animation: line,
-                        builder: (context, _) => Align(
-                          alignment: Alignment.topCenter,
-                          heightFactor: line.value,
+              // Timeline dot and connector.
+              SizedBox(
+                width: 40,
+                child: Column(
+                  children: [
+                    SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: Center(child: marker),
+                    ),
+
+                    if (!isLast)
+                      Expanded(
+                        child: Center(
                           child: Container(
                             width: 2,
                             decoration: BoxDecoration(
-                              gradient: done
-                                  ? const LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [
-                                        AppColors.green,
-                                        AppColors.mintBorder,
-                                      ],
-                                    )
-                                  : null,
-                              color: done ? null : const Color(0xFFDCE5EC),
+                              borderRadius: BorderRadius.circular(3),
+                              color: isCompleted
+                                  ? activeColor
+                                  : pendingColor,
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-              const SizedBox(width: 14),
+
+              const SizedBox(width: 12),
+
+              // Step information.
               Expanded(
                 child: Padding(
-                  padding: EdgeInsets.only(bottom: isLast ? 0 : 20),
+                  padding: EdgeInsets.only(
+                    top: 7,
+                    bottom: isLast ? 4 : 26,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Flexible(
+                          Expanded(
                             child: Text(
                               title,
                               style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: current
+                                fontSize: 14,
+                                height: 1.3,
+                                fontWeight: isCurrent
                                     ? FontWeight.w900
-                                    : FontWeight.w800,
-                                color: lit ? AppColors.ink : AppColors.muted,
+                                    : FontWeight.w700,
+                                color: isActive
+                                    ? AppColors.ink
+                                    : AppColors.muted,
                               ),
                             ),
                           ),
-                          if (current) ...[
-                            const SizedBox(width: 8),
+
+                          if (isCurrent) ...[
+                            const SizedBox(width: 7),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
+                                horizontal: 8,
+                                vertical: 4,
                               ),
                               decoration: BoxDecoration(
                                 color: AppColors.mint,
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: BorderRadius.circular(20),
                               ),
                               child: const Text(
                                 'LIVE',
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 9,
                                   fontWeight: FontWeight.w900,
                                   letterSpacing: 0.6,
                                   color: AppColors.greenDark,
@@ -598,14 +667,32 @@ class _TimelineStep extends StatelessWidget {
                               ),
                             ),
                           ],
+
+                          if (isCompleted)
+                            const Padding(
+                              padding: EdgeInsets.only(left: 6),
+                              child: Icon(
+                                Icons.check_circle_rounded,
+                                size: 15,
+                                color: AppColors.green,
+                              ),
+                            ),
                         ],
                       ),
-                      const SizedBox(height: 3),
+
+                      const SizedBox(height: 5),
+
                       Text(
                         subtitle,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.muted,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.3,
+                          fontWeight: isCurrent
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: isCurrent
+                              ? AppColors.greenDark
+                              : AppColors.muted,
                         ),
                       ),
                     ],
@@ -616,6 +703,82 @@ class _TimelineStep extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildMarker({
+    required bool isCompleted,
+    required bool isCurrent,
+    required Color activeColor,
+    required Color pendingColor,
+  }) {
+    final dot = Container(
+      width: 28,
+      height: 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: isCompleted || isCurrent
+            ? activeColor
+            : pendingColor,
+        border: Border.all(
+          color: isCompleted || isCurrent
+              ? activeColor
+              : const Color(0xFFD0D9E1),
+          width: 1,
+        ),
+        boxShadow: isCompleted || isCurrent
+            ? [
+                BoxShadow(
+                  color: activeColor.withValues(alpha: 0.16),
+                  blurRadius: 7,
+                  offset: const Offset(0, 2),
+                ),
+              ]
+            : null,
+      ),
+      child: Icon(
+        isCompleted
+            ? Icons.check_rounded
+            : Icons.circle,
+        size: isCompleted ? 17 : 9,
+        color: isCompleted || isCurrent
+            ? Colors.white
+            : AppColors.muted,
+      ),
+    );
+
+    if (!isCurrent) {
+      return dot;
+    }
+
+    return AnimatedBuilder(
+      animation: pulse,
+      builder: (context, child) {
+        final pulseSize = 32 + (pulse.value * 10);
+
+        return SizedBox(
+          width: 40,
+          height: 40,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(
+                width: pulseSize,
+                height: pulseSize,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: activeColor.withValues(
+                    alpha: 0.12 * (1 - pulse.value),
+                  ),
+                ),
+              ),
+              child!,
+            ],
+          ),
+        );
+      },
+      child: dot,
     );
   }
 }
