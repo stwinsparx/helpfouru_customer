@@ -885,21 +885,21 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 14),
 
                 // ── Special offer banner ────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 17),
-                  child: (_homeData?.banners ?? const []).isNotEmpty
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: HomeImageCarousel(
-                            slides: _homeData!.banners,
-                            aspectRatio: 16 / 9,
-                            onTap: (banner) => _openHomeImage(context, banner),
-                          ),
-                        )
-                      : _SpecialOfferBanner(
-                          onTap: () => _openProviders(context),
-                        ),
+               Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 17),
+        child: (_homeData?.banners ?? const []).isNotEmpty
+            ? ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: HomeImageCarousel(
+                  slides: _homeData!.banners,
+                  aspectRatio: 16 / 9,
+                  onTap: (banner) => _openHomeImage(context, banner),
                 ),
+              )
+            : _SpecialOfferBanner(
+                onTap: () => _openProviders(context),
+              ),
+      ),
                 const SizedBox(height: 20),
 
                 // ── Popular Services ─────────────────────────────────────────

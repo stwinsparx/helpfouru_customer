@@ -23,8 +23,9 @@ class _AppBottomNavState extends State<AppBottomNav> {
   // Inactive icons sit on the coloured bar, so they are white.
   static const Color inactiveColor = Colors.white;
 
-  static const double _sidePadding = 36;
-  static const double _barMargin = 16;
+  // Wide enough that the first tab's centre clears the bar's rounded end.
+  static const double _sidePadding = 30;
+  static const double _barMargin = 8;
 
   List<(NavTab, FaIconData, String)> _items(AppLocalizations l10n) => [
     (NavTab.home, FontAwesomeIcons.house, l10n.navHome),
@@ -131,17 +132,17 @@ class _AppBottomNavState extends State<AppBottomNav> {
 
                       // Active floating circular icon.
                       Positioned(
-                        left: animatedX - 31,
+                        left: animatedX - 27,
                         top: 6,
-                        width: 62,
-                        height: 62,
+                        width: 54,
+                        height: 54,
                         child: IgnorePointer(
                           child: Container(
                             decoration: const BoxDecoration(
                               shape: BoxShape.circle,
                               color: Colors.white,
                             ),
-                            padding: const EdgeInsets.all(5),
+                            padding: const EdgeInsets.all(4),
                             child: Container(
                               decoration: const BoxDecoration(
                                 shape: BoxShape.circle,
@@ -150,7 +151,7 @@ class _AppBottomNavState extends State<AppBottomNav> {
                               alignment: Alignment.center,
                               child: FaIcon(
                                 items[activeIndex].$2,
-                                size: 25,
+                                size: 22,
                                 color: Colors.white,
                               ),
                             ),
@@ -179,17 +180,18 @@ class _NotchedNavPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     const double top = 28;
-    const double cornerRadius = 33;
-    const double iconCenterY = 37;
-    const double notchRadius = 36;
+    const double cornerRadius = 26;
+    const double iconCenterY = 33;
+    const double notchRadius = 31;
 
-    final double dy = top - iconCenterY;
-
-    final double halfChord = math.sqrt(notchRadius * notchRadius - dy * dy);
+    // Top edge flares down into the notch over this width on each side.
+    const double flare = 36;
+    // Where the bowl meets the active circle (165deg from the right, mirrored).
+    const double bowlAngle = 165 * math.pi / 180;
 
     final cx = selectedX.clamp(
-      cornerRadius + halfChord,
-      size.width - cornerRadius - halfChord,
+      cornerRadius + flare,
+      size.width - cornerRadius - flare,
     );
 
     final path = Path();
@@ -200,7 +202,19 @@ class _NotchedNavPainter extends CustomPainter {
     path.quadraticBezierTo(0, top, cornerRadius, top);
 
     // Left edge of notch.
-    path.lineTo(cx - halfChord, top);
+    path.lineTo(cx - flare, top);
+
+    // Smooth bowl: top edge curves down, tangent to the notch circle.
+    final sinA = math.sin(bowlAngle);
+    final cosA = math.cos(bowlAngle);
+    path.cubicTo(
+      cx - flare + 6,
+      top,
+      cx + notchRadius * cosA - 10 * sinA,
+      iconCenterY + notchRadius * sinA + 10 * cosA,
+      cx + notchRadius * cosA,
+      iconCenterY + notchRadius * sinA,
+    );
 
     // Circular concave notch.
     final notchRect = Rect.fromCircle(
@@ -208,14 +222,17 @@ class _NotchedNavPainter extends CustomPainter {
       radius: notchRadius,
     );
 
-    final startAngle = math.atan2(dy, -halfChord);
-    final endAngle = math.atan2(dy, halfChord);
+    // Arc under the icon, from the left bowl point to the right one.
+    path.arcTo(notchRect, bowlAngle, -(2 * bowlAngle - math.pi), false);
 
-    path.arcTo(
-      notchRect,
-      startAngle,
-      (endAngle - startAngle) - 2 * math.pi,
-      false,
+    // Mirror bowl back up to the top edge on the right.
+    path.cubicTo(
+      cx - notchRadius * cosA + 10 * sinA,
+      iconCenterY + notchRadius * sinA + 10 * cosA,
+      cx + flare - 6,
+      top,
+      cx + flare,
+      top,
     );
 
     // Right edge and rounded corner.

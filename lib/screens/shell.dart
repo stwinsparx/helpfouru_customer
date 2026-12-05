@@ -69,7 +69,7 @@ class _AppShellState extends State<AppShell> {
       },
       child: Scaffold(
         // Body runs under the nav so page content shows through its gaps.
-        extendBody: true,
+        extendBody: false,
         body: IndexedStack(
           index: _index,
           children: const [
