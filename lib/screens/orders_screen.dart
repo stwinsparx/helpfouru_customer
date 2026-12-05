@@ -79,6 +79,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   OrderDateFilter _dateFilter = OrderDateFilter.any;
   DateTime? _dateFilterStart;
   DateTime? _dateFilterEnd;
+  OrderSortOrder _sortOrder = OrderSortOrder.descending;
 
   @override
   void initState() {
@@ -128,18 +129,33 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   /// Status chip and date filter are applied together — an order has to
-  /// satisfy both to be listed.
-  List<OrderSummary> _filteredOrders() => _orders
-      .where(
-        (o) =>
-            _filter.matches(o) &&
-            _dateFilter.matches(
-              o.bookingDate,
-              customStart: _dateFilterStart,
-              customEnd: _dateFilterEnd,
-            ),
-      )
-      .toList();
+  /// satisfy both to be listed — then the result is sorted by scheduled
+  /// booking date. Undated orders sort after dated ones regardless of
+  /// direction, rather than being treated as "earliest".
+  List<OrderSummary> _filteredOrders() {
+    final filtered = _orders
+        .where(
+          (o) =>
+              _filter.matches(o) &&
+              _dateFilter.matches(
+                o.bookingDate,
+                customStart: _dateFilterStart,
+                customEnd: _dateFilterEnd,
+              ),
+        )
+        .toList();
+    filtered.sort((a, b) {
+      final dateA = a.bookingDate;
+      final dateB = b.bookingDate;
+      if (dateA == null && dateB == null) return 0;
+      if (dateA == null) return 1;
+      if (dateB == null) return -1;
+      return _sortOrder == OrderSortOrder.ascending
+          ? dateA.compareTo(dateB)
+          : dateB.compareTo(dateA);
+    });
+    return filtered;
+  }
 
   Future<void> _openDateFilter() async {
     final result = await showOrderDateFilterSheet(
@@ -147,12 +163,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
       current: _dateFilter,
       currentStart: _dateFilterStart,
       currentEnd: _dateFilterEnd,
+      currentSortOrder: _sortOrder,
     );
     if (result == null || !mounted) return;
     setState(() {
       _dateFilter = result.filter;
       _dateFilterStart = result.customStart;
       _dateFilterEnd = result.customEnd;
+      _sortOrder = result.sortOrder;
     });
   }
 
@@ -189,33 +207,41 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.screenBg,
-      floatingActionButton: FloatingActionButton(
-        // Distinct from the shell's/My Bids' own FAB tags — see the
-        // shell's heroTag doc for why this is required.
-        heroTag: 'orders-filter-fab',
-        backgroundColor: AppColors.blueDark,
-        onPressed: _openDateFilter,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            const FaIcon(FontAwesomeIcons.filter, color: Colors.white),
-            // A dot rather than a count: it only marks "a date filter is
-            // on", which the sheet itself spells out.
-            if (_dateFilter != OrderDateFilter.any)
-              Positioned(
-                top: -3,
-                right: -5,
-                child: Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: AppColors.star,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 1.5),
+      floatingActionButton: Padding(
+        // This screen's own Scaffold doesn't know about the shell's
+        // floating bottom nav bar (~94px tall, drawn by a sibling
+        // `Scaffold` higher up the tree with `extendBody: true`), so the
+        // default FAB position sits right behind it. Lift the FAB just
+        // clear of that bar instead.
+        padding: const EdgeInsets.only(bottom: 20),
+        child: FloatingActionButton(
+          // Distinct from the shell's/My Bids' own FAB tags — see the
+          // shell's heroTag doc for why this is required.
+          heroTag: 'orders-filter-fab',
+          backgroundColor: AppColors.blueDark,
+          onPressed: _openDateFilter,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              const FaIcon(FontAwesomeIcons.filter, color: Colors.white),
+              // A dot rather than a count: it only marks "a date filter is
+              // on", which the sheet itself spells out.
+              if (_dateFilter != OrderDateFilter.any)
+                Positioned(
+                  top: -3,
+                  right: -5,
+                  child: Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: AppColors.star,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 1.5),
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
       body: SafeArea(
@@ -224,9 +250,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
           color: AppColors.green,
           onRefresh: _fetchOrders,
           child: ListView(
-            // Extra bottom padding so the filter FAB doesn't sit on top of
-            // the last order card's actions.
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),

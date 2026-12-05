@@ -115,12 +115,7 @@ class _AccountScreenState extends State<AccountScreen> {
       child: SafeArea(
         bottom: false,
         child: ListView(
-          // Extra bottom padding so Logout (the last menu row) doesn't sit
-          // under the shell's floating bottom nav bar — that bar is ~94px
-          // tall and overlays content (`extendBody: true` in shell.dart),
-          // same clearance amount `OrdersScreen` already uses for its own
-          // floating action button.
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             Text(
               l10n.myProfileTitle,
